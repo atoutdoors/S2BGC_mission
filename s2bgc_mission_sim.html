@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S2-BGC mission simulator</title>
+<meta name="claude:search" content="An interactive simulator for S2-BGC (BGC SOLO) profiling float missions. Load a console log or mission listing, see the dive cycles over time and the BGC sensor sampling scheme, check for settings that could lose the float, edit any parameter and save the result with the Iridium commands to send.">
+<style>
+:root{color-scheme:light dark;--bg:#f4f6fa;--card:#ffffff;--ink:#14213d;--mute:#56637a;--panel:#edf1f7;--line:#dbe2ec;--blue:#1565c0;--blue2:#0b3d91;
+ --navy:#0b1f4b;--pri:#0b1f4b;--acc:#d10f58;--orange:#e8710a;--red:#c62828;--sea:#f6f9fd;--chg:#fde8f0;--green:#2e7d32;
+ --c1:#1565c0;--c2:#2e7d32;--c3:#8e24aa;--c4:#e8710a;--c5:#00838f;--c0:#56637a}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#070f26;--card:#0d1934;--ink:#e6ecf7;--mute:#9aa8c3;--panel:#142347;--line:#22335c;--blue:#5aa9ff;--blue2:#9cccff;--pri:#2f6bff;--acc:#ff4d8d;--red:#ff6b6b;--sea:#0a1530;--chg:#3b1428;--green:#66bb6a;
+ --c1:#5aa9ff;--c2:#66bb6a;--c3:#ce93d8;--c4:#ffb74d;--c5:#4dd0e1;--c0:#9aa8c3}}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,sans-serif;letter-spacing:-.01em}
+a{color:var(--blue)}
+.wrap{max-width:1760px;margin:auto;padding:0 max(16px,3vw)}
+h2{font-size:22px;line-height:1.2;margin:0 0 6px}
+h3{font-size:16px;margin:14px 0 4px}
+p{margin:0 0 10px}
+.sub{color:var(--mute);font-size:14.5px;max-width:78ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,.btn,input,select{font:inherit;font-size:16px}
+button,.btn{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri,.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:600}
+button:hover,.btn:hover{border-color:var(--blue)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+input,select{min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+label{font-size:13px;color:var(--mute);display:grid;gap:2px}
+header{background:var(--navy);color:#fff;padding:30px 0 24px}
+header h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0 0 10px;color:#fff}
+header .sub{color:#c6d2ea;font-size:15px}
+header code{color:#fff;background:rgba(255,255,255,.12);padding:1px 6px;border-radius:4px;font-size:13px}
+header button,header .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
+header button:hover,header .btn:hover{border-color:#fff;background:rgba(255,255,255,.08)}
+header .btn.pri{background:#fff;color:var(--navy)!important;border-color:#fff;font-weight:600}
+header .mname{color:#fff;font-size:16px;font-weight:600;margin-left:6px;overflow-wrap:anywhere}
+header summary{color:#9cc7ff}
+header :focus-visible{outline-color:#9cc7ff}
+main.layout{padding-top:24px}
+section,#params{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px clamp(16px,2vw,26px);margin-bottom:20px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0}
+.fig{background:var(--panel);border-radius:10px;padding:12px 16px}
+.fig b{display:block;font-size:clamp(20px,1.9vw,28px);line-height:1.15;overflow-wrap:anywhere}
+.fig span{display:block;font-size:13px;color:var(--mute);line-height:1.4;margin-top:2px}
+.fig .was{color:var(--acc);font-size:13px}
+#alarm{position:sticky;top:0;z-index:50;background:#b71c1c;color:#fff;border-bottom:4px solid #7f0000;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#alarm[hidden]{display:none}
+#alarm .wrap{padding-top:14px;padding-bottom:14px}
+#alarm h2{margin:0 0 6px;font-size:28px;line-height:1.15;color:#fff}
+#alarm ul{margin:6px 0;padding-left:22px;font-size:17px;font-weight:700}
+#alarm li small{font-weight:400;opacity:.85}
+.warn{margin:8px 0 0;padding:0;list-style:none}
+.warn li{color:var(--red);font-size:14px;padding:2px 0}
+.warn li::before{content:"\26A0  "}
+.warn li.nt{color:var(--mute)}.warn li.nt::before{content:"\2139  "}
+.warn li.ok{color:var(--green)}.warn li.ok::before{content:"\2714  "}
+.warn code{font-size:12px;opacity:.75}
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 14px;margin:10px 0}
+.chartbox{background:var(--sea);border:1px solid var(--line);border-radius:10px;padding:6px}
+#ts{display:block;width:100%;touch-action:none;user-select:none}
+#readout{min-height:24px;font-size:14px;color:var(--mute);margin:6px 2px}
+#readout b{color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.schem{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:18px;margin-top:10px}
+.schem h3{margin:0 0 4px}
+.schem svg{width:100%;height:auto;display:block;background:var(--sea);border:1px solid var(--line);border-radius:10px}
+svg text{fill:var(--mute);font-size:11px;font-family:inherit}
+svg text.h{fill:var(--ink);font-size:13px;font-weight:700}
+svg text.r{fill:var(--red);font-weight:700}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+thead th{font-size:13px;color:var(--mute)}
+tr.sec th{background:var(--panel);font-size:14px;color:var(--ink);padding-top:8px}
+td.code{font-family:Consolas,ui-monospace,monospace;white-space:nowrap;font-weight:700}
+td.val input{width:7.5em;min-height:36px}
+tr.changed td{background:var(--chg)}
+input.chg,tr.changed td.val input{border-color:var(--acc);background:var(--chg)}
+input.bad{outline:3px solid #d32f2f!important;background:#ffebee!important;color:#7f0000!important}
+td.std{font-size:12px;color:var(--mute);white-space:nowrap}
+td.std.diff{color:var(--orange);font-weight:700}
+td.mean small{display:block;color:var(--mute);font-size:12px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:10px 0}
+textarea{width:100%;min-height:180px;font:13px/1.4 Consolas,ui-monospace,monospace;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:8px}
+details{margin-top:10px}summary{cursor:pointer;color:var(--blue);min-height:32px}
+#drop{position:fixed;inset:0;background:rgba(33,150,243,.18);border:4px dashed var(--blue);display:none;place-items:center;font-size:24px;font-weight:700;z-index:90}
+.note{font-size:13px;color:var(--mute)}
+#status{font-size:14px;color:var(--mute)}
+.qgrid{width:auto;min-width:100%}
+.qgrid th,.qgrid td{padding:4px 6px;white-space:nowrap}
+.qgrid th[scope=row]{font-weight:400;color:var(--mute);font-size:12px;white-space:normal;min-width:7em;max-width:13em;line-height:1.25}
+.qgrid th[scope=row] b{display:block;color:var(--ink);font-family:Consolas,ui-monospace,monospace}
+.qgrid thead th{text-align:center}
+.qgrid input{width:6em;min-height:36px;padding:4px 8px}
+.qgrid td.off input{opacity:.5}
+#upd{font-size:13px;color:var(--mute);padding:4px 8px;border-radius:6px;transition:background .4s}
+#upd.flash{background:var(--chg);color:var(--ink)}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:999px;background:var(--panel);color:var(--mute);margin-left:4px}
+@media(min-width:1150px){
+ .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(480px,40%);gap:0 24px;align-items:start}
+ #params{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+ #params table{font-size:13px}
+}
+@media(max-width:1149px){.layout{display:flex;flex-direction:column}.left{display:contents}#summary{order:1}#series{order:2}#params{order:3}#sampling{order:4}}
+@media(max-width:600px){section,#params{border-radius:10px;padding:18px 14px}header{padding:22px 0 18px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="drop">Drop the file to load it</div>
+<header><div class="wrap">
+ <h1>S2-BGC mission simulator</h1>
+ <p class="sub">Load an S2-BGC (BGC SOLO) console log or mission listing: the <code>EEP&gt; 1</code> or <code>EEP&gt; a</code> mission dump, with the <code>PRM&gt; s</code> sensor schedule and <code>PRM&gt; d</code> science EEPROM if you have them. See what the float would do, check for settings that could lose it, change any value and save the result with the commands to send.</p>
+ <div class="bar">
+  <label class="btn pri" for="file" style="display:inline-flex;align-items:center">Open log or mission file…</label>
+  <input type="file" id="file" accept=".txt,.log,.cfg,.mis,text/plain" hidden>
+  <button id="ex" type="button">Load example</button>
+  <span class="mname" id="mname"></span>
+ </div>
+ <details id="pastebox"><summary>Or paste text</summary>
+  <textarea id="paste" placeholder="Paste a console log, EEP> 1 listing, or command lines such as Z2 99 500 1000 665"></textarea>
+  <div class="bar"><button id="usepaste" type="button">Use pasted text</button></div>
+ </details>
+</div></header>
+
+<div id="alarm" role="alert" hidden><div class="wrap" id="alarmbody"></div></div>
+<main class="wrap layout">
+<div class="left">
+<section id="summary">
+ <h2 id="headline">Mission</h2>
+ <div class="figs" id="figs"></div>
+ <ul class="warn" id="warns"></ul>
+</section>
+
+<section id="series">
+ <h2>Time series</h2>
+ <p class="sub">Pressure against time for the whole run. Drag across the plot to zoom in; double-click or Reset zoom to see it all. When you've changed settings, the grey line is the mission as loaded.</p>
+ <div class="settings">
+  <label for="days">Days to simulate<input id="days" type="number" min="1" max="3650" step="1" value="30"></label>
+  <label for="t0">Start (UTC)<input id="t0" type="datetime-local"></label>
+  <label for="down">Descent speed, cm/s<input id="down" type="number" min="0.5" max="100" step="0.5" value="10"></label>
+  <label for="up">Ascent speed, cm/s<input id="up" type="number" min="0.5" max="100" step="0.5" value="10"></label>
+  <label for="gps">GPS fix, minutes<input id="gps" type="number" min="0" max="120" step="0.5" value="2"></label>
+  <label for="tx">Iridium, minutes<input id="tx" type="number" min="0" max="240" step="0.5" value="10"></label>
+  <label for="rated">Rated depth, dbar<input id="rated" type="number" min="100" max="7000" step="50" value="2000"></label>
+ </div>
+ <div class="chartbox"><div id="readout">Hover the plot to read the float's state.</div><svg id="ts" role="img" aria-label="Float pressure against time"></svg></div>
+ <div class="bar">
+  <div class="legend"><span><i style="background:var(--blue)"></i>Edited mission</span><span id="lgorig"><i style="background:var(--mute)"></i>Mission as loaded</span><span>Top strip: sub-cycle and phase</span></div>
+  <span id="upd" aria-live="polite"></span>
+  <button id="unzoom" type="button">Reset zoom</button>
+ </div>
+ <details><summary>Dive-by-dive timeline</summary><div class="scroll"><table id="cyc"></table></div></details>
+</section>
+
+<section id="sampling">
+ <h2>Sampling scheme</h2>
+ <p class="sub">Where each sensor samples in one dive of each sub-cycle that runs. Depth is down the page. Ticks are the profile sample depths from the sensor schedule (PRM&gt; s); the dot at park depth is drift sampling, and the mark above the surface is in-air O2. Counts are estimates from the settings.</p>
+ <div class="schem" id="schem"></div>
+</section>
+</div>
+
+<aside id="params">
+ <h2>Sub-cycle settings</h2>
+ <p class="sub">The float runs sub-cycle 0 for Cyc0 dives, then 1 for Cyc1, then 2 for Cyc2, then back to 0, up to Ndives in all. Type a new value and everything redraws.</p>
+ <div class="scroll"><table class="qgrid" id="pgrid"></table></div>
+ <h2 style="margin-top:22px">Sensor schedule</h2>
+ <p class="sub">PRM&gt; s. Five depth regions per sensor (zmin, zmax, dz in dbar; -1 = unused). EnDrift is the percent of the drift, counted from the end, that the sensor samples; DecDrift is the drift decimation.</p>
+ <div class="scroll"><table class="qgrid" id="sgrid"></table></div>
+ <h2 style="margin-top:22px">Science-board EEPROM</h2>
+ <p class="sub">PRM&gt; d. Ranges from the EEPROM Science Parameters sheet; "std" is the customer standard.</p>
+ <div class="scroll"><table id="stab"></table></div>
+ <h2 style="margin-top:22px">All mission parameters</h2>
+ <p class="sub">Every CPU EEPROM setting, grouped by the Iridium command that sets it (* = console only). Pink rows are changed; orange "std" differs from the customer standard.</p>
+ <div class="tools">
+  <label for="q">Search<input id="q" type="search" placeholder="name or meaning, e.g. Zpro or pump"></label>
+  <label for="show">Show<select id="show"><option value="all">All settings</option><option value="mission">Mission settings (not calibration)</option><option value="changed">Changed only</option><option value="std">Differs from standard</option></select></label>
+  <button id="resetall" type="button">Undo all changes</button>
+ </div>
+ <div class="scroll"><table id="ptab"></table></div>
+</aside>
+</main>
+<div class="wrap">
+<section id="save">
+ <h2>Save the edited mission</h2>
+ <p class="sub">Writes a mission listing this page can load again (EEPROM values, sensor schedule and science EEPROM), with a header that lists every change and the commands that would make them.</p>
+ <div class="tools">
+  <label for="newname" style="flex:1 1 320px">New file name<input id="newname" type="text" spellcheck="false"></label>
+  <button id="savebtn" class="pri" type="button">Save as new file</button>
+  <button id="copybtn" type="button">Copy text</button>
+ </div>
+ <p id="status"></p>
+ <h3>Commands for the changes</h3>
+ <p class="sub">Iridium command lines in the parameter-sheet format: every value of a command group, in order (for example <code>Z2 99 500 1000 665</code>). Science values use <code>4S 2E name value</code> and schedule values <code>4S S1</code> / <code>4S S3</code>. Check them against the manual before sending.</p>
+ <textarea id="cmds" readonly style="min-height:110px"></textarea>
+ <details><summary>Preview the new file</summary><textarea id="preview" readonly></textarea></details>
+</section>
+<p class="note" style="margin:16px 0 32px">A kinematic model from the BGC Science Software Manual, the S2-BGC customer standard values and the BGC_SOLO parameter sheets, not the firmware. Each dive: sink to Ztar at the descent speed (cut off by FallN), Nseek seeks of STLmin each, NsamN drift samples SAMmnN minutes apart, sink to Zpro (cut off by PwaitN), rise at the ascent speed (cut off by RiseN; the manual says a rise timeout starts the surface phase wherever the float is), then in-air O2 (sDOairN × sDOairTm_s, 20-minute cap), GPS (up to GPSsec) and Iridium (up to IRIsec). Not modelled: buoyancy and seeking physics, pumps, energy, ice avoidance, failed GPS or Iridium, the pre-mission wait (PchSec, dBarGo, MaxHrs). Rated depth 2000 dbar (confirmed by the float group; the schedule allows ZMAX to 2100). Assumed, not documented: descent and ascent speeds, GPS and Iridium times. The simulation starts in sub-cycle 0.</p>
+</div>
+
+<script>
+window.addEventListener("error",e=>{const w=document.getElementById("warns");if(w) w.innerHTML="<li>The page hit a script error ("+String(e.message).replace(/[<>&]/g,"")+"). Try a current Chrome, Edge or Firefox.</li>";});
+</script>
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// Tables (identical copies of the ones in s2bgc_mission_sim.py)
+// ---------------------------------------------------------------------------
+const CPU_TABLE=`
+PchSec|*|||Check pressure every PchSec before the mission starts
+MaxHrs|*|h|4320|Start the mission regardless after MaxHrs hours
+dBarGo|*|dbar||Depth that triggers the mission start
+FstSrf|*|||1 = use the fast-surface function
+Z1Pump|*|dbar||Depth of the first pump on descent (pumps TlastN s)
+pHBatN|*|||Drift scan number at which the pH battery turns on (0 = always on)
+RUDopt|*||5|Iridium RUDICS/SBD option (see the RUDopt list)
+ForCTD|*|||1 = BGC CPU talks to the CTD directly
+DiveNo|*||-1|Dive counter (customer standard -1 before deployment)
+AbrtCd|*||0|Abort code
+Phase|*|||Mission phase (not described in the parameter sheet)
+Nseek|#||1|Number of seeks for the park depth
+STLmin|#|||Settle time for each seek
+dTadZ|#||2800|Pump time to rise 100 m
+dTsdZ|#|||Pump time to sink 100 m
+TlstCF|#|%|5|Percent of the old Tlast value to keep
+BinMod|B|||CTD binning: 0, 1 = SBE bins, 2 = SOLO bins, 3 = both
+PROup|C|||1 = profile on the way up
+BLOK|C|dbar||CTD bin size shallower than PB1
+PB1|C|dbar||Shallow break point
+PB2|C|dbar|510|Break point 2
+AV1|C|||Bins are AV1 x BLOK between PB1 and PB2
+AV2|C||2|Bins are AV2 x BLOK deeper than PB2
+CTDofZ|C|dbar||Depth at which the CTD pump stops
+SAMmn0|D0|min|15|Minutes between drift samples, sub-cycle 0
+Nsam0|D0||4|Number of drift samples, sub-cycle 0
+SAMmn1|D1|min|30|Minutes between drift samples, sub-cycle 1
+Nsam1|D1||4|Number of drift samples, sub-cycle 1
+SAMmn2|D2|min|60|Minutes between drift samples, sub-cycle 2
+Nsam2|D2||4|Number of drift samples, sub-cycle 2
+Ice_Tc|E|degC x100||Ice-detect temperature threshold x 100
+Ice_Ps|E|dbar||Shallowest depth to check for ice
+Ice_Pd|E|dbar||Deepest depth to start checking temperature
+Ice_Mn|E|||Bit flag of months to check for ice (0 = never)
+Ice_Sc|E|s|20|Seconds between temperature checks
+IceIn|E|||Consecutive ice-detect dives that start winter mode
+IceOut|E|||Dives before the float surfaces after winter
+FuseMd|f|||Fuse mode: 1 = timed drip, 0 = slugs
+dTfldZ|f|ms|1900|Milliseconds at the leak rate to sink 100 m
+mxSeek|f||60|Maximum pump time for one seek cycle
+SkSLsc|F||600|Time between pressure scans while sinking
+AsSLsc|F||900|Time between pressure scans while rising
+Pgain|GP||25|SBE pressure gain
+Poff|GP||10|SBE pressure offset
+Sgain|GS||1000|SBE salinity gain
+Soff|GS||1|SBE salinity offset
+Tgain|GT||1000|SBE temperature gain
+Toff|GT||5|SBE temperature offset
+MxHiP|H|s||Maximum time to pump
+PmpBtm|H|s|135|Pump seconds to start rising from the bottom
+Pmpslo|H|s|16|Extra pump seconds when the ascent is too slow
+MinRis|H||14|Minimum allowed ascent rate
+OILvac|H||100|Maximum oil vacuum counts
+MnSfP|H|s|220|Minimum seconds to run the pump at the surface
+VlvDly|H|s||Seconds after the motor starts before the valve closes
+ABcymn|I||60|Abort time between satellite contacts
+DrfDat|J||1|0 = don't send raw drift data
+SndBak|J|||Message types to send back (bit flags)
+SrfDft|L|||Surface drift: 0 none, 1 latitude, 2 longitude, 3 both
+SrfLon|L|1/20 deg||Target longitude
+SrfLat|L|1/20 deg||Target latitude
+SrfMxN|L|||Maximum drift-try intervals
+SrfInt|L|min|20|Minutes between GPS fixes
+Ndives|N||999|Maximum number of dives
+GPSsec|S|s||Maximum time to try for a GPS fix
+IRIsec|S|s|600|Maximum time to try SBD/RUDICS
+MxSfP|S|s|300|Maximum time to pump at the surface
+Fall0|T0|min|150|Maximum minutes to fall to park depth, sub-cycle 0
+Rise0|T0|min|140|Maximum minutes to rise from profile depth, sub-cycle 0
+Pwait0|T0|min|20|Maximum minutes to fall from park to profile depth, sub-cycle 0
+Fall1|T1|min|300|Maximum minutes to fall to park depth, sub-cycle 1
+Rise1|T1|min|280|Maximum minutes to rise from profile depth, sub-cycle 1
+Pwait1|T1|min|40|Maximum minutes to fall from park to profile depth, sub-cycle 1
+Fall2|T2|min|300|Maximum minutes to fall to park depth, sub-cycle 2
+Rise2|T2|min|320|Maximum minutes to rise from profile depth, sub-cycle 2
+Pwait2|T2|min|100|Maximum minutes to fall from park to profile depth, sub-cycle 2
+UNBINd|U||1|1 = send raw (unbinned) CTD data
+UBZmax|U|dbar|5|Depth to start sending raw scans
+UBn|U||50|Maximum number of raw scans to send
+Ventop|V|||0 = nothing, 1 = report LLD output, 2 = run vent
+Ventsc|V|s||Maximum seconds to run the air vent
+WD_EN|W||1|1 = watchdog enabled
+WDhour|W|h|24|Hours without watchdog service before it resets the CPU
+XP0|X|||Drift pump time after falling 100 m
+XP1|X|||Bottom pump time before closing the valve
+XP2|X|||Bottom pump time after closing the valve
+XPdly|X|||Wait before ascending after the pump valve closes
+XP0dZ|X|dbar|150|Depth falling past drift before pumping
+Cyc0|Z0||999|Sub-cycle 0 dives before moving to sub-cycle 1
+Ztar0|Z0|dbar|500|Target park depth, sub-cycle 0
+Zpro0|Z0|dbar|600|Profile depth, sub-cycle 0
+Tlast0|Z0|s|732|Pump time to be neutral at park, sub-cycle 0
+Cyc1|Z1||999|Sub-cycle 1 dives before moving to sub-cycle 2
+Ztar1|Z1|dbar|1000|Target park depth, sub-cycle 1
+Zpro1|Z1|dbar|1200|Profile depth, sub-cycle 1
+Tlast1|Z1|s|475|Pump time to be neutral at park, sub-cycle 1
+Cyc2|Z2||999|Sub-cycle 2 dives before moving back to sub-cycle 0
+Ztar2|Z2|dbar|1000|Target park depth, sub-cycle 2
+Zpro2|Z2|dbar|1500|Profile depth, sub-cycle 2
+Tlast2|Z2|s|475|Pump time to be neutral at park, sub-cycle 2
+Vac0|*|||Vacuum calibration (no description in the parameter sheet)
+Vac10|*|||Vacuum calibration (no description in the parameter sheet)
+CBat5|*|||CPU battery calibration (no description in the parameter sheet)
+CBat6|*|||CPU battery calibration (no description in the parameter sheet)
+PBat12|*|||Pump battery calibration (no description in the parameter sheet)
+PBat15|*|||Pump battery calibration (no description in the parameter sheet)
+pHBtLo|*|||pH battery calibration (no description in the parameter sheet)
+pHBtHi|*|||pH battery calibration (no description in the parameter sheet)
+Mcur0|*|||Motor current calibration (no description in the parameter sheet)
+Mcur1|*|||Motor current calibration (no description in the parameter sheet)
+IRIepL|*||17531|Iridium epoch, low word
+IRIepH|*||6914|Iridium epoch, high word
+CBmin|*||600|CPU battery minimum
+PBmin|*||1250|Pump battery minimum
+VACmn|*||600|Vacuum minimum
+MCmax|*||5000|Motor current maximum
+MaxNLI|*||600|No description in the parameter sheet
+pHBtmn|*||600|pH battery minimum
+RDXph0|*|||RUDICS phone number, part 1
+RDXph1|*|||RUDICS phone number, part 2
+RDXph2|*|||RUDICS phone number, part 3
+SOLOsn|*|||Float serial number
+CPUsn|*|||CPU board serial number
+AUXsn|*|||Auxiliary board serial number
+CTDsn|*|||CTD serial number
+`;
+const SCI_TABLE=`
+aSerNo||0|9999|Serial number
+aProfNum|-1|-1|9999|Dive number
+aEmuStat|0|-32768|32767|Emulator control flags (must be 0 for a real deployment)
+aDebPrint|0|-32768|32767|Debug print bit flags
+sMajVer||0|9999|Science code major version
+sMinVer||0|9999|Science code minor version
+sSerNo||0|9999|Science board serial number
+sHeapFree|1000|0|10000|Minimum free space to keep for the heap
+sV14gain||0|4000|V14 inverse gain (counts per 10 V)
+sV14off||-4000|4000|V14 offset (counts)
+sIgain||0|4000|Current inverse gain (counts per A)
+sIoff||-4000|4000|Current offset (counts)
+sDOairTm_s|15|5|60|DOX in-air sampling interval (seconds)
+sDOairN|30|-1|100|DOX in-air number of samples (-1 = no auto stop)
+sSendPr|255|-32768|32767|Bit flag of BGC sensor P-series to send
+phDec|1|1|2000|Decimation for the pH non-Vref channel
+sEmuZmax||1|3000|Emulated maximum profile depth (dbar)
+sEmuZdrft||1|3000|Emulated drift depth (dbar)
+sEmuW||0|400|Emulated ascent speed (cm/s)
+sEmuWdn||0|400|Emulated descent speed (cm/s)
+sJumpChk|1|0|1|Enable the erroneous pressure jump check
+`;
+const EXAMPLE=`; S2-BGC example mission: Customer_S2-BGC-updates standard values,
+; with Cyc0 1 and Cyc1 1 so all three sub-cycles show (as in a typical
+; deployment), and the sensor schedule from a 2025 lab configuration.
+; Values the customer document doesn't give are the parameter-sheet template.
+SOLOsn 0
+CPUsn 0
+AUXsn 0
+CTDsn 0
+Poff 10
+Pgain 25
+Toff 5
+Tgain 1000
+Soff 1
+Sgain 1000
+IRIepL 17531
+IRIepH 6914
+PROup 1
+BLOK 1
+PB1 10
+PB2 510
+AV1 2
+AV2 2
+CBmin 600
+PBmin 1250
+VACmn 600
+MCmax 5000
+MaxNLI 600
+OILvac 100
+pHBtmn 600
+DiveNo -1
+AbrtCd 0
+Phase 0
+PchSec 600
+MaxHrs 4320
+dBarGo 50
+ABcymn 60
+Cyc0 1
+Cyc1 1
+Cyc2 999
+Ztar0 500
+Ztar1 1000
+Ztar2 1000
+Zpro0 600
+Zpro1 1200
+Zpro2 1500
+Tlast0 732
+Tlast1 475
+Tlast2 475
+Rise0 140
+Rise1 280
+Rise2 320
+Fall0 150
+Fall1 300
+Fall2 300
+SAMmn0 15
+SAMmn1 30
+SAMmn2 60
+Nsam0 4
+Nsam1 4
+Nsam2 4
+Pwait0 20
+Pwait1 40
+Pwait2 100
+MxHiP 600
+PmpBtm 135
+Pmpslo 16
+MinRis 14
+VlvDly 0
+MnSfP 220
+MxSfP 300
+GPSsec 600
+IRIsec 600
+dTadZ 2800
+dTsdZ 1900
+FuseMd 0
+dTfldZ 1900
+mxSeek 60
+Nseek 1
+STLmin 10
+TlstCF 5
+Ventsc 10
+Ventop 25
+SkSLsc 600
+AsSLsc 900
+Ndives 999
+CTDofZ 1
+SrfDft 0
+SrfLon 0
+SrfLat 0
+SrfMxN 0
+SrfInt 20
+BinMod 0
+UNBINd 1
+UBZmax 5
+UBn 50
+DrfDat 1
+SndBak 511
+WD_EN 1
+WDhour 24
+Ice_Pd 40
+Ice_Ps 20
+Ice_Mn 0
+Ice_Tc -165
+Ice_Sc 20
+IceIn 5
+IceOut 3
+XP0 0
+XP1 0
+XP2 0
+XPdly 0
+XP0dZ 150
+FstSrf 0
+Z1Pump 100
+pHBatN 0
+RUDopt 5
+ForCTD 0
+schedule parameters for sensors (nb=60):
+S0:    1  100    1    0    6
+S1:    1  100    1    0    6
+S2:    1  100    1    0   10
+S3:    1  100    1    0    6
+S4:    1    0    1    0   10
+S5:    1    0    1    0    6
+schedule parameters for depth regions (nb=240):
+S0 0:    0 2000    2    1
+S0 1:   -1   -1   -1    0
+S0 2:   -1   -1   -1    0
+S0 3:   -1   -1   -1    0
+S0 4:   -1   -1   -1    0
+S1 0:    0  500    2    0
+S1 1:  500 1000    4    0
+S1 2: 1000 2000   20    0
+S1 3:   -1   -1   -1    0
+S1 4:   -1   -1   -1    0
+S2 0:    0  500    2    0
+S2 1:  500 1000    4    0
+S2 2: 1000 2000   20    0
+S2 3:   -1   -1   -1    0
+S2 4:   -1   -1   -1    0
+S3 0:    0  200    2    0
+S3 1:  200  500    4    0
+S3 2:  500 1000   10    0
+S3 3: 1000 2000   20    0
+S3 4:   -1   -1   -1    0
+S4 0:    0  250    2    0
+S4 1:   -1   -1   -1    0
+S4 2:   -1   -1   -1    0
+S4 3:   -1   -1   -1    0
+S4 4:   -1   -1   -1    0
+S5 0:    0  100    5    0
+S5 1:  100  200   10    0
+S5 2:  200  400   15    0
+S5 3:  400  600   25    0
+S5 4:  600 2000   50    0
+schedule parameters for sensor variables (nb=24):
+S0:  5000  1000
+S1:  5000  1000
+S2: 25000    50
+S3:   500     1
+S4:     0     1
+S5:  1000 10000
+| aSerNo      =     0 | aProfNum    =    -1 | aEmuStat    =     0 | aDebPrint   =     0 |
+| sHeapFree   =  1000 | sDOairTm_s  =    15 | sDOairN     =    30 | sSendPr     =   255 |
+| phDec       =     1 | sEmuZmax    =    -1 | sEmuZdrft   =    -1 | sEmuW       =    -1 |
+| sEmuWdn     =    -1 | sJumpChk    =     1 |
+`;
+
+const rows=t=>t.trim().split("\n").map(l=>l.split("|"));
+const CPU={},CPU_ORDER=[];
+for(const r of rows(CPU_TABLE)){CPU[r[0]]={name:r[0],cmd:r[1],unit:r[2],std:r[3]===""?null:+r[3],mean:r[4]};CPU_ORDER.push(r[0]);}
+const SCI={},SCI_ORDER=[];
+for(const r of rows(SCI_TABLE)){SCI[r[0]]={name:r[0],std:r[1]===""?null:+r[1],min:+r[2],max:+r[3],mean:r[4]};SCI_ORDER.push(r[0]);}
+const GROUPS={};for(const n of CPU_ORDER){const c=CPU[n].cmd;if(c!=="*")(GROUPS[c]=GROUPS[c]||[]).push(n);}
+const SENSORS=["CTD","DOXY","pH","ECO","OCR","NO3"];
+const SENS_FIELDS=["EnSen","EnDrift","DecDrift","DataT","PackT"];
+const RUDOPT={0:"primary, then 1 SBD",1:"primary only",2:"backup only",3:"primary, then backup",4:"backup, then primary",5:"backup, then 1 SBD",16:"SBD only (0x10)",17:"primary, then all SBD (0x11)",18:"backup, then all SBD (0x12)"};
+const SIGNED16=new Set(["Ice_Tc","DiveNo"]);
+const ASSUMPTIONS={rated:2000,down:10,up:10,gps:2,tx:10,drift_store:24,doair_cap_s:1200,margin:1.25};
+const OWN=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+
+// ---------------------------------------------------------------------------
+// Parsing (same rules as the Python parse())
+// ---------------------------------------------------------------------------
+const RE_CELL=/([A-Za-z][A-Za-z0-9_]*)\s*=\s*(-?\d+)/g;
+const RE_LINE=/^\s*([A-Za-z][A-Za-z0-9_]*)\s+(-?\d+)\s*$/;
+const RE_SENS=/^\s*S([0-5]):\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$/;
+const RE_REG=/^\s*S([0-5])\s+([0-4]):\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$/;
+const RE_VAR=/^\s*S([0-5]):\s+(-?\d+)\s+(-?\d+)\s*$/;
+const RE_CMD=/^\s*(#|B|C|D[0-2]|E|f|F|GP|GS|GT|H|I|J|L|N|S|T[0-2]|U|V|W|X|Z[0-2])((?:\s+-?\d+)+)\s*$/;
+const RE_SCICMD=/^\s*(?:4S\s+)?2E\s+([A-Za-z]\w*)\s+(-?\d+)\s*$/;
+function signed16(n,v){return SIGNED16.has(n)&&v>32767?v-65536:v;}
+function emptySched(){return{sens:{},reg:{},var:{}};}
+function parse(text){
+ const m={cpu:{},sci:{},sched:emptySched(),issues:[],bt:{}};
+ text=text.replace(/\r/g,"");
+ const lines=text.split("\n");
+ const joined=lines.join(" ");
+ for(const mm of joined.matchAll(/\|\s*([A-Za-z]\w*)\s*=\s*(-?\d+)/g)){if(OWN(SCI,mm[1]))m.sci[mm[1]]=+mm[2];}
+ for(const ln of lines){
+  const s=ln.trim();
+  if(!s||s.startsWith(";"))continue;
+  let mm=s.match(RE_SCICMD);
+  if(mm){if(OWN(SCI,mm[1]))m.sci[mm[1]]=+mm[2];else m.issues.push(["warn","Unknown science parameter in '"+s+"'"]);continue;}
+  mm=s.match(RE_REG);
+  if(mm){const sn=+mm[1],k=+mm[2];if(!m.sched.reg[sn])m.sched.reg[sn]=[0,1,2,3,4].map(()=>[-1,-1,-1,0]);m.sched.reg[sn][k]=[+mm[3],+mm[4],+mm[5],+mm[6]];continue;}
+  mm=s.match(RE_SENS);
+  if(mm){m.sched.sens[+mm[1]]=[+mm[2],+mm[3],+mm[4],+mm[5],+mm[6]];continue;}
+  mm=s.match(RE_VAR);
+  if(mm){m.sched.var[+mm[1]]=[+mm[2],+mm[3]];continue;}
+  mm=s.match(RE_CMD);
+  if(mm){
+   const gname=mm[1],vals=mm[2].trim().split(/\s+/).map(Number),names=GROUPS[gname];
+   if(vals.length!==names.length)m.issues.push(["CMD_ARGS","Command '"+s+"' needs "+names.length+" value"+(names.length===1?"":"s")+" ("+names.join(" ")+"), got "+vals.length+": ignored"]);
+   else names.forEach((n,i)=>{m.cpu[n]=vals[i];});
+   continue;
+  }
+  if(s.includes("|")&&s.includes("=")){
+   for(const c of s.matchAll(RE_CELL)){const n=c[1],v=+c[2];if(OWN(CPU,n))m.cpu[n]=signed16(n,v);else if(n.startsWith("BT"))m.bt[n]=v;}
+   continue;
+  }
+  mm=s.match(RE_LINE);
+  if(mm){const n=mm[1],v=+mm[2];if(OWN(CPU,n))m.cpu[n]=signed16(n,v);else if(OWN(SCI,n))m.sci[n]=v;else if(n.startsWith("BT"))m.bt[n]=v;}
+ }
+ return m;
+}
+
+// ---------------------------------------------------------------------------
+// Model (same as the Python)
+// ---------------------------------------------------------------------------
+function g(m,n,d=0){const v=m.cpu[n];return v===undefined||v===null?d:v;}
+function chain(m){
+ const nd=g(m,"Ndives"),cyc=[g(m,"Cyc0"),g(m,"Cyc1"),g(m,"Cyc2")];
+ if(nd<=0||cyc.every(c=>c<=0))return[];
+ const seq=[];let done=0,n=0;
+ for(let i=0;i<9;i++){if(done>=nd)break;const c=cyc[n];if(c>0){const k=Math.min(c,nd-done);seq.push([n,k]);done+=k;}n=(n+1)%3;}
+ return seq;
+}
+function running(m){return[...new Set(chain(m).map(x=>x[0]))].sort();}
+function divePlan(m,n,o){
+ const down=o.down*0.6,up=o.up*0.6;
+ const ztar=g(m,"Ztar"+n),zpro=g(m,"Zpro"+n),fall=g(m,"Fall"+n),pwait=g(m,"Pwait"+n),rise=g(m,"Rise"+n),sam=g(m,"SAMmn"+n),nsam=g(m,"Nsam"+n);
+ const p={n};
+ const tz=Math.max(ztar,0)/down;
+ p.t_fall=Math.min(tz,Math.max(fall,0));
+ p.park_short=tz>Math.max(fall,0)+1e-9;
+ p.park=p.park_short?p.t_fall*down:Math.max(ztar,0);
+ p.t_seek=Math.max(g(m,"Nseek"),0)*Math.max(g(m,"STLmin"),0);
+ p.t_drift=Math.max(sam,0)*Math.max(nsam,0);
+ if(zpro>p.park){
+  const need=(zpro-p.park)/down;
+  p.t_pwait=Math.min(need,Math.max(pwait,0));
+  p.pro_short=need>Math.max(pwait,0)+1e-9;
+  p.pro=p.pro_short?p.park+p.t_pwait*down:zpro;
+ }else{p.t_pwait=0;p.pro=p.park;p.pro_short=false;}
+ p.t_rise_need=p.pro/up;
+ p.t_rise=Math.min(p.t_rise_need,Math.max(rise,0));
+ p.end=p.pro-p.t_rise*up;if(p.end<0.01)p.end=0;
+ const nAir=m.sci.sDOairN,tAir=m.sci.sDOairTm_s;
+ let air;
+ if(nAir===undefined||tAir===undefined)air=0;
+ else if(nAir<0)air=o.doair_cap_s;
+ else air=Math.min(Math.max(nAir,0)*Math.max(tAir,0),o.doair_cap_s);
+ p.t_air=Object.keys(m.sci).length?air/60:0;
+ p.t_gps=Math.min(o.gps,Math.max(g(m,"GPSsec"),0)/60);
+ p.t_tx=Math.min(o.tx,Math.max(g(m,"IRIsec"),0)/60);
+ p.t_surf=p.t_air+p.t_gps+p.t_tx;
+ p.total=p.t_fall+p.t_seek+p.t_drift+p.t_pwait+p.t_rise+p.t_surf;
+ return p;
+}
+function regionCount(zmin,zmax,dz,zs){
+ if(zmin<0||zmax<=zmin||dz<=0)return 0;
+ const top=Math.min(zmax,zs);if(top<=zmin)return 0;
+ return Math.ceil((top-zmin)/dz);
+}
+function sampling(m,n,o){
+ const p=divePlan(m,n,o),zs=p.pro,out=[],nsam=Math.max(g(m,"Nsam"+n),0);
+ let ctd=0;
+ if(g(m,"PROup",1)){
+  const blok=Math.max(g(m,"BLOK",1),1),pb1=g(m,"PB1"),pb2=g(m,"PB2"),av1=Math.max(g(m,"AV1",1),1),av2=Math.max(g(m,"AV2",1),1);
+  ctd=regionCount(0,pb1,blok,zs)+regionCount(pb1,pb2,av1*blok,zs)+regionCount(pb2,100000,av2*blok,zs);
+ }
+ out.push({s:0,name:"CTD",on:true,profile:ctd,drift:nsam,regions:[]});
+ for(let s=1;s<6;s++){
+  const sp=m.sched.sens[s],regs=m.sched.reg[s]||[],on=!!(sp&&sp[0]===1);
+  let prof=0;const rlist=[];
+  regs.forEach((r,k)=>{const c=regionCount(r[0],r[1],r[2],zs);if(r[0]>=0&&r[2]>0&&r[1]>r[0])rlist.push({k,zmin:r[0],zmax:r[1],dz:r[2],count:on?c:0});prof+=c;});
+  let drift=0;
+  if(on&&sp){const win=Math.floor(nsam*Math.max(Math.min(sp[1],100),0)/100),dec=Math.max(sp[2],1);drift=win>0?Math.ceil(win/dec):0;}
+  out.push({s,name:SENSORS[s],on,profile:on?prof:0,drift,regions:rlist,air:(s===1&&on)?Math.max(m.sci.sDOairN||0,0):0});
+ }
+ return out;
+}
+const G3=x=>String(Number((+x).toPrecision(3)));
+const I=x=>Math.trunc(x);
+
+function check(m,opt){
+ const o=Object.assign({},ASSUMPTIONS,opt||{}),f=[];
+ const add=(id,level,msg)=>f.push({id,level,msg});
+ for(const [lv,msg] of m.issues)add(lv==="CMD_ARGS"?"CMD_ARGS":"PARSE","warn",msg);
+ const cpu=m.cpu,sci=m.sci;
+ if(!Object.keys(cpu).length){add("NO_MISSION","alarm","No S2-BGC mission parameters were found in the file.");return f;}
+ const miss=CPU_ORDER.filter(n=>CPU[n].cmd!=="*"&&!OWN(cpu,n));
+ if(miss.length)add("MISSING","warn","Mission parameters missing from the file (taken as 0): "+miss.join(", "));
+ const runs=running(m),nd=g(m,"Ndives"),cyc=[0,1,2].map(i=>g(m,"Cyc"+i));
+ if(nd<=0)add("NO_DIVES","alarm","Ndives is "+nd+": the float will not dive.");
+ else if(!runs.length)add("NO_DIVES","alarm","Cyc0, Cyc1 and Cyc2 are all 0: no sub-cycle has any dives.");
+ for(let n=0;n<3;n++)if(!runs.includes(n)&&nd>0&&cyc.some(c=>c>0))add("SUBCYC_UNUSED","note","Sub-cycle "+n+" never runs within Ndives "+nd+" (Cyc0..2 = "+cyc.join("/")+"), so its settings aren't checked.");
+ const hasSci=Object.keys(sci).length>0;
+ if(OWN(sci,"aEmuStat")&&sci.aEmuStat!==0)add("EMU_ON","alarm","aEmuStat is "+sci.aEmuStat+". The science manual says the emulator must be set to zero for a real deployment.");
+ if(OWN(sci,"aDebPrint")&&sci.aDebPrint!==0)add("DEBUG_ON","warn","aDebPrint is "+sci.aDebPrint+"; the checkout procedure sets it to 0 before deployment.");
+ if(!hasSci)add("NO_SCI","note","No science-board EEPROM (PRM> d) in the file, so aEmuStat, aDebPrint and in-air O2 aren't checked.");
+ if(!Object.keys(m.sched.sens).length&&!Object.keys(m.sched.reg).length)add("NO_SCHED","note","No sensor schedule (PRM> s) in the file, so BGC sampling isn't checked or drawn.");
+ for(const n of SCI_ORDER){
+  if(OWN(sci,n)&&!(SCI[n].min<=sci[n]&&sci[n]<=SCI[n].max)){
+   if(n.startsWith("sEmu")&&sci[n]===-1)continue;
+   add("SCI_RANGE","warn",n+" = "+sci[n]+" is outside its documented range "+SCI[n].min+" to "+SCI[n].max+".");
+  }
+ }
+ if(OWN(sci,"sDOairN")&&OWN(sci,"sDOairTm_s")&&sci.sDOairN!==0){
+  const tot=sci.sDOairN*sci.sDOairTm_s;
+  if(sci.sDOairN<0||tot>o.doair_cap_s)add("DOAIR_CAP","note","In-air O2 sampling (sDOairN "+sci.sDOairN+" x sDOairTm_s "+sci.sDOairTm_s+" s) is cut off by the firmware's 20-minute limit.");
+ }
+ if(OWN(cpu,"RUDopt")&&!OWN(RUDOPT,cpu.RUDopt))add("RUDOPT_BAD","alarm","RUDopt "+cpu.RUDopt+" isn't one of the documented options (0-5, 0x10, 0x11, 0x12): the float may never send its data.");
+ if(g(m,"IRIsec")<=0)add("IRI_ZERO","alarm","IRIsec is "+g(m,"IRIsec")+": the float gets no time to send data over Iridium.");
+ if(g(m,"GPSsec")<=0)add("GPS_ZERO","warn","GPSsec is "+g(m,"GPSsec")+": no time for a GPS fix, so profiles have no position.");
+ if(g(m,"MxHiP")<=0)add("PUMP_NONE","alarm","MxHiP (maximum time to pump) is "+g(m,"MxHiP")+": the float can't pump oil out to rise.");
+ else if(g(m,"PmpBtm")<=0&&g(m,"Pmpslo")<=0)add("PUMP_NONE","alarm","PmpBtm and Pmpslo are both 0: the float never pumps to leave the bottom of the profile.");
+ else{
+  if(g(m,"PmpBtm")<=0)add("PMPBTM_ZERO","warn","PmpBtm is 0: the float starts its ascent only on Pmpslo pumps when it is too slow.");
+  if(g(m,"PmpBtm")>g(m,"MxHiP"))add("PMP_GT_MAX","warn","PmpBtm "+g(m,"PmpBtm")+" s is more than MxHiP "+g(m,"MxHiP")+" s, the most the float may pump.");
+ }
+ if(g(m,"MnSfP")<=0&&g(m,"MxSfP")<=0)add("SURF_PUMP_NONE","alarm","MnSfP and MxSfP are both 0: the float doesn't pump at the surface, so the antenna may stay under water.");
+ else if(g(m,"MnSfP")>g(m,"MxSfP"))add("SURF_PUMP_ORDER","warn","MnSfP "+g(m,"MnSfP")+" s (minimum surface pump) is more than MxSfP "+g(m,"MxSfP")+" s (maximum).");
+ if(OWN(cpu,"WD_EN")&&g(m,"WD_EN")===0)add("WD_OFF","alarm","WD_EN is 0: the watchdog is off, so a hung CPU is never reset.");
+ else if(OWN(cpu,"WDhour")&&g(m,"WDhour")<=0)add("WD_ZERO","alarm","WDhour is "+g(m,"WDhour")+": the watchdog would reset the CPU straight away.");
+ if(OWN(cpu,"dBarGo")&&g(m,"dBarGo")<=0)add("START_DECK","warn","dBarGo is "+g(m,"dBarGo")+": the mission can start on deck before deployment.");
+ if(OWN(cpu,"MaxHrs")&&g(m,"MaxHrs")<=0)add("MAXHRS_ZERO","warn","MaxHrs is "+g(m,"MaxHrs")+": the mission starts by itself at once.");
+ if(OWN(cpu,"DiveNo")&&g(m,"DiveNo")!==-1)add("DIVENO","note","DiveNo is "+g(m,"DiveNo")+"; the customer standard before deployment is -1 (it may read back as 0).");
+ if(OWN(cpu,"Phase")&&g(m,"Phase")!==0)add("PHASE","note","Phase is "+g(m,"Phase")+". Its meaning isn't documented; the simulation starts with sub-cycle 0.");
+ if(g(m,"Ice_Mn")&&g(m,"Ice_Ps")>g(m,"Ice_Pd"))add("ICE_RANGE","warn","Ice checks are on (Ice_Mn "+g(m,"Ice_Mn")+") but Ice_Ps "+g(m,"Ice_Ps")+" is deeper than Ice_Pd "+g(m,"Ice_Pd")+".");
+ for(const n of runs){
+  const ztar=g(m,"Ztar"+n),zpro=g(m,"Zpro"+n);
+  if(Math.max(ztar,zpro)>o.rated)add("DEPTH_RATED","alarm","Sub-cycle "+n+" goes to "+Math.max(ztar,zpro)+" dbar (Ztar "+ztar+", Zpro "+zpro+"), deeper than the "+I(o.rated)+" dbar rating.");
+  if(ztar<=0&&zpro<=0){add("DIVE_NONE","alarm","Sub-cycle "+n+" has Ztar "+ztar+" and Zpro "+zpro+": there is no dive.");continue;}
+  if(ztar<=0)add("ZTAR_ZERO","warn","Ztar"+n+" is "+ztar+": no park depth in sub-cycle "+n+".");
+  if(zpro<ztar)add("ZPRO_LT_ZTAR","warn","Zpro"+n+" "+zpro+" is shallower than Ztar"+n+" "+ztar+": the profile starts from park depth instead.");
+  const p=divePlan(m,n,o);
+  if(p.park_short&&ztar>0)add("FALL_SHORT","warn","Fall"+n+" "+g(m,"Fall"+n)+" min isn't enough to sink to Ztar"+n+" "+ztar+" dbar at "+G3(o.down)+" cm/s: the float parks near "+I(p.park)+" dbar.");
+  if(p.pro_short)add("PWAIT_SHORT","warn","Pwait"+n+" "+g(m,"Pwait"+n)+" min isn't enough to sink from park to Zpro"+n+" "+zpro+" dbar at "+G3(o.down)+" cm/s: the profile starts near "+I(p.pro)+" dbar.");
+  if(p.end>0)add("RISE_SHORT","alarm","Rise"+n+" "+g(m,"Rise"+n)+" min is too short to rise "+I(p.pro)+" dbar at "+G3(o.up)+" cm/s (needs "+Math.ceil(p.t_rise_need)+" min): the float starts its surface phase about "+I(p.end)+" dbar down and can't send data.");
+  else if(g(m,"Rise"+n)<o.margin*p.t_rise_need)add("RISE_TIGHT","warn","Rise"+n+" "+g(m,"Rise"+n)+" min leaves less than 25% spare over the "+Math.ceil(p.t_rise_need)+" min it takes to rise "+I(p.pro)+" dbar at "+G3(o.up)+" cm/s.");
+  if(g(m,"SAMmn"+n)<0||g(m,"Nsam"+n)<0)add("DRIFT_NEG","warn","SAMmn"+n+" or Nsam"+n+" is negative.");
+ }
+ const sch=m.sched;
+ for(let s=0;s<6;s++){
+  const sp=sch.sens[s];
+  if(sp){const rng=[[0,1],[0,100],[0,100],[0,15],[0,15]];rng.forEach(([lo,hi],i)=>{if(!(lo<=sp[i]&&sp[i]<=hi))add("SCHED_RANGE","warn","S"+s+" ("+SENSORS[s]+") "+SENS_FIELDS[i]+" = "+sp[i]+" is outside "+lo+" to "+hi+".");});}
+  const regs=sch.reg[s];if(!regs)continue;
+  const act=[];
+  regs.forEach((r,k)=>{
+   ["zmin","zmax","dz"].forEach((nm,i)=>{if(!(-1<=r[i]&&r[i]<=2100))add("SCHED_RANGE","warn","S"+s+" ("+SENSORS[s]+") region "+k+" "+nm+" = "+r[i]+" is outside -1 to 2100.");});
+   if(r[0]<0&&r[1]<0)return;
+   if(r[0]<0||r[1]<=r[0]||r[2]<=0){if(s>0)add("SCHED_ORDER","warn","S"+s+" ("+SENSORS[s]+") region "+k+" (zmin "+r[0]+", zmax "+r[1]+", dz "+r[2]+") takes no samples: needs 0 <= zmin < zmax and dz > 0.");return;}
+   act.push([r[0],r[1],k]);
+  });
+  act.sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]);
+  for(let i=1;i<act.length;i++){const a=act[i-1],b=act[i];if(b[0]<a[1])add("SCHED_OVERLAP","warn","S"+s+" ("+SENSORS[s]+") regions "+a[2]+" ("+a[0]+"-"+a[1]+") and "+b[2]+" ("+b[0]+"-"+b[1]+") overlap.");}
+  if(s>0&&sp&&sp[0]===1&&act.length&&runs.length){
+   const deep=Math.max(...runs.map(n=>divePlan(m,n,o).pro)),top=Math.max(...act.map(a=>a[1]));
+   if(top<deep)add("SCHED_SHORT","note","S"+s+" ("+SENSORS[s]+") regions stop at "+top+" dbar but profiles start as deep as "+I(deep)+" dbar: no "+SENSORS[s]+" samples below "+top+".");
+  }
+ }
+ if(Object.keys(sch.sens).length&&![1,2,3,4,5].some(s=>(sch.sens[s]||[0])[0]===1))add("SCHED_NONE","warn","No BGC sensor is enabled (EnSen 0 for S1-S5): only the CTD samples.");
+ if(Object.keys(sch.sens).length){
+  for(const n of runs)for(const smp of sampling(m,n,o).slice(1))
+   if(smp.drift>o.drift_store)add("DRIFT_STORE","note","Sub-cycle "+n+": "+smp.name+" takes "+smp.drift+" drift samples; the manual says only about "+o.drift_store+" drift scans fit in the drift store.");
+ }
+ return f;
+}
+function simulate(m,days,opt){
+ const o=Object.assign({},ASSUMPTIONS,opt||{});let t=0,num=0;const horizon=days*1440,dives=[];
+ for(const [n,k] of chain(m)){for(let i=0;i<k;i++){if(t>=horizon)return dives;const p=divePlan(m,n,o);if(p.total<=0)return dives;num++;dives.push({dive:num,sub:n,start:t,plan:p});t+=p.total;}}
+ return dives;
+}
+function series(d){
+ const p=d.plan;let t=d.start;const pts=[[t,0,"descent"]];
+ t+=p.t_fall;pts.push([t,p.park,"seek"]);t+=p.t_seek;pts.push([t,p.park,"drift"]);t+=p.t_drift;pts.push([t,p.park,"fall"]);
+ t+=p.t_pwait;pts.push([t,p.pro,"ascent"]);t+=p.t_rise;pts.push([t,p.end,"surface"]);t+=p.t_surf;pts.push([t,p.end,"end"]);
+ return pts;
+}
+function commands(m0,m1){
+ const out=[];
+ for(const [gname,names] of Object.entries(GROUPS))if(names.some(n=>m0.cpu[n]!==m1.cpu[n]))out.push(gname+" "+names.map(n=>m1.cpu[n]===undefined?0:m1.cpu[n]).join(" "));
+ for(const n of SCI_ORDER)if(OWN(m1.sci,n)&&m0.sci[n]!==m1.sci[n])out.push("4S 2E "+n+" "+m1.sci[n]);
+ for(let s=1;s<6;s++){
+  const a=m0.sched.sens[s]||[],b=m1.sched.sens[s];
+  if(b)for(let p=0;p<5;p++)if(a[p]!==b[p])out.push("4S S1 "+s+" "+p+" "+b[p]);
+  const ra=m0.sched.reg[s]||[],rb=m1.sched.reg[s];
+  if(rb)for(let k=0;k<5;k++)for(let p=0;p<4;p++)if((ra[k]||[])[p]!==rb[k][p])out.push("4S S3 "+s+" "+p+" "+k+" "+rb[k][p]);
+ }
+ const star=CPU_ORDER.filter(n=>CPU[n].cmd==="*"&&m0.cpu[n]!==m1.cpu[n]);
+ if(star.length)out.push("; set at the console (no Iridium command): "+star.map(n=>n+" "+m1.cpu[n]).join(", "));
+ return out;
+}
+window.S2BGC={parse,check,chain,running,divePlan,sampling,simulate,commands,CPU_TABLE,SCI_TABLE,EXAMPLE,ASSUMPTIONS};
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const clone=m=>JSON.parse(JSON.stringify(m));
+let M0=null,M=null,NAME="",ZOOM=null,LAST=null;
+function opts(){const n=(id,d)=>{const v=parseFloat($(id).value);return isFinite(v)&&v>0?v:d;};return{...ASSUMPTIONS,down:n("down",10),up:n("up",10),gps:Math.max(0,parseFloat($("gps").value)||0),tx:Math.max(0,parseFloat($("tx").value)||0),rated:n("rated",2000)};}
+function fmtMin(x){x=Math.round(x);if(x<60)return x+" min";const h=Math.floor(x/60),mi=x%60;if(h<48)return h+" h "+String(mi).padStart(2,"0");return(x/1440).toFixed(1)+" d";}
+function load(text,name){
+ M0=parse(text);M=clone(M0);NAME=name||"mission";ZOOM=null;
+ $("mname").textContent=NAME;
+ const base=NAME.replace(/\.[^.]*$/,"");$("newname").value=base+"_edited.txt";
+ buildTables();render();
+}
+function setVal(kind,key,v){
+ if(kind==="cpu")M.cpu[key]=v;else if(kind==="sci")M.sci[key]=v;
+}
+// ---- tables
+function inputFor(kind,key,val,orig){
+ const chg=val!==orig;
+ return '<input type="number" step="1" inputmode="numeric" data-k="'+kind+'" data-n="'+esc(key)+'" value="'+(val===undefined?"":val)+'"'+(val===undefined?' placeholder="not set"':"")+(chg?' class="chg"':"")+' aria-label="'+esc(key)+'">';
+}
+const SUBROWS=[["Cyc","dives before the next sub-cycle"],["Ztar","park depth, dbar"],["Zpro","profile depth, dbar"],["Tlast","pump s to be neutral at park"],["Fall","max min to sink to park"],["Pwait","max min, park to profile depth"],["Rise","max min to rise"],["SAMmn","min between drift samples"],["Nsam","drift samples"]];
+function buildTables(){
+ // sub-cycle grid
+ let h='<thead><tr><th></th><th>Sub-cycle 0</th><th>Sub-cycle 1</th><th>Sub-cycle 2</th></tr></thead><tbody>';
+ for(const [b,t] of SUBROWS){h+='<tr><th scope="row"><b>'+b+'N</b>'+esc(t)+'</th>';for(let n=0;n<3;n++)h+='<td data-sub="'+n+'">'+inputFor("cpu",b+n,M.cpu[b+n],M0.cpu[b+n])+'</td>';h+='</tr>';}
+ h+='</tbody><tbody><tr class="sec"><th colspan="4">Whole mission</th></tr>';
+ for(const n of["Ndives","Nseek","STLmin","PmpBtm","MxHiP","GPSsec","IRIsec","RUDopt"])h+='<tr><th scope="row"><b>'+n+'</b>'+esc(CPU[n].mean)+'</th><td colspan="3">'+inputFor("cpu",n,M.cpu[n],M0.cpu[n])+'</td></tr>';
+ $("pgrid").innerHTML=h+'</tbody>';
+ // schedule
+ let s='<thead><tr><th>Sensor</th><th>EnSen</th><th>EnDrift %</th><th>DecDrift</th><th>Region 0</th><th>Region 1</th><th>Region 2</th><th>Region 3</th><th>Region 4</th></tr></thead><tbody>';
+ const hasS=Object.keys(M.sched.sens).length||Object.keys(M.sched.reg).length;
+ if(!hasS)s+='<tr><td colspan="9" class="note">No sensor schedule in this file.</td></tr>';
+ else for(let k=1;k<6;k++){
+  const sp=M.sched.sens[k]||[0,0,0,0,0],sp0=M0.sched.sens[k]||[],rg=M.sched.reg[k]||[0,1,2,3,4].map(()=>[-1,-1,-1,0]),rg0=M0.sched.reg[k]||[];
+  s+='<tr><th scope="row"><b>S'+k+'</b>'+SENSORS[k]+'</th>';
+  for(let i=0;i<3;i++)s+='<td>'+schedIn("sens",k,i,null,sp[i],sp0[i])+'</td>';
+  for(let r=0;r<5;r++){s+='<td>';for(let i=0;i<3;i++)s+=schedIn("reg",k,r,i,rg[r][i],(rg0[r]||[])[i],["zmin","zmax","dz"][i]);s+='</td>';}
+  s+='</tr>';
+ }
+ $("sgrid").innerHTML=s+'</tbody>';
+ // science
+ let t='<thead><tr><th>Name</th><th>Value</th><th>Std</th><th>Range</th><th>Meaning</th></tr></thead><tbody>';
+ const sciN=SCI_ORDER.filter(n=>OWN(M0.sci,n)||OWN(M.sci,n));
+ if(!sciN.length)t+='<tr><td colspan="5" class="note">No science EEPROM in this file.</td></tr>';
+ for(const n of sciN){const v=M.sci[n],sd=SCI[n].std;t+='<tr data-row="sci:'+n+'"'+(v!==M0.sci[n]?' class="changed"':'')+'><td class="code">'+n+'</td><td class="val">'+inputFor("sci",n,v,M0.sci[n])+'</td><td class="std'+(sd!==null&&sd!==v?' diff':'')+'">'+(sd===null?"":sd)+'</td><td class="std">'+SCI[n].min+' to '+SCI[n].max+'</td><td class="mean">'+esc(SCI[n].mean)+'</td></tr>';}
+ $("stab").innerHTML=t+'</tbody>';
+ buildParamTable();
+}
+function schedIn(kind,s,a,b,val,orig,lab){
+ const chg=val!==orig;
+ return '<input type="number" step="1" style="width:4.6em;margin:1px" data-k="'+kind+'" data-s="'+s+'" data-a="'+a+'"'+(b===null?'':' data-b="'+b+'"')+' value="'+val+'"'+(chg?' class="chg"':'')+' aria-label="S'+s+' '+(kind==="sens"?SENS_FIELDS[a]:"region "+a+" "+lab)+'" title="'+(kind==="sens"?SENS_FIELDS[a]:"region "+a+" "+lab)+'">';
+}
+function buildParamTable(){
+ const q=$("q").value.trim().toLowerCase(),show=$("show").value;
+ let h='<thead><tr><th>Name</th><th>Value</th><th>Std</th><th>Meaning</th></tr></thead><tbody>';
+ let last=null;
+ for(const n of CPU_ORDER){
+  const c=CPU[n],v=M.cpu[n],o=M0.cpu[n];
+  const cal=c.cmd==="*"&&/calibration|serial|epoch|phone|minimum|maximum|No description/.test(c.mean);
+  if(show==="mission"&&cal)continue;
+  if(show==="changed"&&v===o)continue;
+  if(show==="std"&&(c.std===null||c.std===v))continue;
+  if(q&&!(n.toLowerCase().includes(q)||c.mean.toLowerCase().includes(q)))continue;
+  if(c.cmd!==last){last=c.cmd;h+='<tr class="sec"><th colspan="4">'+(c.cmd==="*"?"Console only (*)":"Command "+esc(c.cmd)+" <span class=\"tag\">"+esc(GROUPS[c.cmd].join(" "))+"</span>")+'</th></tr>';}
+  h+='<tr data-row="cpu:'+n+'"'+(v!==o?' class="changed"':'')+'><td class="code">'+n+'</td><td class="val">'+inputFor("cpu",n,v,o)+'</td><td class="std'+(c.std!==null&&c.std!==v?' diff':'')+'">'+(c.std===null?"":c.std)+'</td><td class="mean">'+esc(c.mean)+(c.unit?' <small>'+esc(c.unit)+'</small>':'')+(n==="RUDopt"&&OWN(RUDOPT,v)?' <small>now: '+esc(RUDOPT[v])+'</small>':'')+'</td></tr>';
+ }
+ $("ptab").innerHTML=h+'</tbody>';
+}
+function onInput(e){
+ const el=e.target;if(el.tagName!=="INPUT"||!el.dataset.k)return;
+ const raw=el.value.trim(),k=el.dataset.k;
+ if(raw===""&&(k==="cpu"||k==="sci")){const n=el.dataset.n;if(k==="cpu")delete M.cpu[n];else delete M.sci[n];el.classList.remove("bad");syncInputs(el);render();return;}
+ if(!/^-?\d+$/.test(raw)){el.classList.add("bad");return;}
+ el.classList.remove("bad");const v=parseInt(raw,10);
+ if(k==="cpu")M.cpu[el.dataset.n]=v;
+ else if(k==="sci")M.sci[el.dataset.n]=v;
+ else if(k==="sens"){const s=+el.dataset.s;if(!M.sched.sens[s])M.sched.sens[s]=[0,0,1,0,0];M.sched.sens[s][+el.dataset.a]=v;}
+ else if(k==="reg"){const s=+el.dataset.s;if(!M.sched.reg[s])M.sched.reg[s]=[0,1,2,3,4].map(()=>[-1,-1,-1,0]);M.sched.reg[s][+el.dataset.a][+el.dataset.b]=v;}
+ syncInputs(el);render();
+}
+function syncInputs(src){
+ // keep duplicate inputs (sub-cycle grid and full table) in step, and mark changes
+ for(const el of document.querySelectorAll('input[data-k]')){
+  const k=el.dataset.k;let v,o;
+  if(k==="cpu"){v=M.cpu[el.dataset.n];o=M0.cpu[el.dataset.n];}
+  else if(k==="sci"){v=M.sci[el.dataset.n];o=M0.sci[el.dataset.n];}
+  else if(k==="sens"){v=(M.sched.sens[+el.dataset.s]||[])[+el.dataset.a];o=(M0.sched.sens[+el.dataset.s]||[])[+el.dataset.a];}
+  else{v=((M.sched.reg[+el.dataset.s]||[])[+el.dataset.a]||[])[+el.dataset.b];o=((M0.sched.reg[+el.dataset.s]||[])[+el.dataset.a]||[])[+el.dataset.b];}
+  if(el!==src&&!el.classList.contains("bad"))el.value=v===undefined?"":v;
+  el.classList.toggle("chg",v!==o);
+  const tr=el.closest("tr[data-row]");if(tr)tr.classList.toggle("changed",v!==o);
+ }
+}
+// ---- render
+function render(){
+ if(!M)return;
+ const o=opts(),f=check(M,o),runs=running(M);
+ const al=f.filter(x=>x.level==="alarm");
+ if(al.length){
+  $("alarmbody").innerHTML='<h2>'+al.length+' ALARM'+(al.length>1?'S':'')+': this mission could lose the float or its data</h2><ul>'+al.map(x=>'<li>'+esc(x.msg)+' <small>['+x.id+']</small></li>').join("")+'</ul>';
+  if($("alarm").hidden){$("alarm").hidden=false;}
+ }else $("alarm").hidden=true;
+ const w=f.filter(x=>x.level!=="alarm");
+ $("warns").innerHTML=(al.length?'':'<li class="ok">No alarms: nothing found that should lose the float.</li>')+w.map(x=>'<li class="'+(x.level==="note"?"nt":"")+'">'+esc(x.msg)+' <code>'+x.id+'</code></li>').join("");
+ // highlight inputs implicated in alarms
+ document.querySelectorAll("td[data-sub]").forEach(td=>td.classList.toggle("off",!runs.includes(+td.dataset.sub)));
+ // figures
+ const ch=chain(M),days=Math.max(1,parseFloat($("days").value)||30);
+ $("headline").textContent=NAME?("Mission: "+NAME):"Mission";
+ const figs=[];
+ const fig=(b,s,was)=>figs.push('<div class="fig"><b>'+b+'</b><span>'+s+'</span>'+(was&&was!==b?'<span class="was">was '+was+'</span>':'')+'</div>');
+ const ch0=chain(M0);
+ const cyc=(m,n)=>fmtMin(divePlan(m,n,o).total);
+ for(const n of runs){const p=divePlan(M,n,o);fig(cyc(M,n),"sub-cycle "+n+" dive, park "+I(p.park)+", profile "+I(p.pro)+" dbar",running(M0).includes(n)?cyc(M0,n):"");}
+ fig(ch.length?ch.map(([n,k])=>n+"×"+k).join(" → "):"none","sub-cycle order (Ndives "+g(M,"Ndives")+")",ch0.map(([n,k])=>n+"×"+k).join(" → "));
+ const dv=simulate(M,days,o),dv0=simulate(M0,days,o);
+ fig(String(dv.length),"dives in "+days+" days",String(dv0.length));
+ const RO=g(M,"RUDopt",null);fig(String(RO),"RUDopt: "+(OWN(RUDOPT,RO)?RUDOPT[RO]:"not documented"));
+ $("figs").innerHTML=figs.join("");
+ drawSeries(dv,dv0,days);
+ drawTimeline(dv);
+ drawSchem(o,runs);
+ const cmds=commands(M0,M);
+ $("cmds").value=cmds.length?cmds.join("\n"):"(no changes)";
+ $("preview").value=listing();
+ $("upd").textContent="Updated "+new Date().toLocaleTimeString();$("upd").classList.add("flash");setTimeout(()=>$("upd").classList.remove("flash"),500);
+ LAST={f,dv};
+}
+// ---- time series
+const PHC={descent:"var(--c1)",seek:"var(--c5)",drift:"var(--c2)",fall:"var(--c3)",ascent:"var(--c4)",surface:"var(--acc)"};
+function drawSeries(dv,dv0,days){
+ const svg=$("ts"),W=Math.max(320,svg.clientWidth||900),H=Math.round(Math.min(420,Math.max(260,W*0.42)));
+ svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.setAttribute("height",H);
+ const L=56,R=12,T=26,B=34,tEnd=days*1440;
+ const x0=ZOOM?ZOOM[0]:0,x1=ZOOM?ZOOM[1]:tEnd;
+ const pmax=Math.max(100,...dv.map(d=>d.plan.pro),...dv0.map(d=>d.plan.pro));
+ const X=t=>L+(t-x0)/(x1-x0)*(W-L-R),Y=p=>T+p/pmax*(H-T-B);
+ let h='<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="transparent"/>';
+ // grid
+ const step=niceStep(pmax/5);
+ for(let p=0;p<=pmax+1e-6;p+=step)h+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(p)+'" y2="'+Y(p)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(Y(p)+4)+'" text-anchor="end">'+p+'</text>';
+ const span=(x1-x0)/1440,dstep=niceStep(span/8,true);
+ for(let d=Math.ceil(x0/1440/dstep)*dstep;d<=x1/1440+1e-9;d+=dstep){const x=X(d*1440);h+='<line x1="'+x+'" x2="'+x+'" y1="'+T+'" y2="'+(H-B)+'" stroke="var(--line)"/><text x="'+x+'" y="'+(H-B+16)+'" text-anchor="middle">'+(+d.toFixed(3))+'</text>';}
+ h+='<text x="'+((L+W-R)/2)+'" y="'+(H-4)+'" text-anchor="middle">days since mission start</text><text x="12" y="'+((T+H-B)/2)+'" transform="rotate(-90 12 '+((T+H-B)/2)+')" text-anchor="middle">pressure, dbar</text>';
+ h+='<clipPath id="clip"><rect x="'+L+'" y="0" width="'+(W-L-R)+'" height="'+H+'"/></clipPath><g clip-path="url(#clip)">';
+ // rated depth
+ const rated=opts().rated;if(rated<=pmax)h+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(rated)+'" y2="'+Y(rated)+'" stroke="var(--red)" stroke-dasharray="6 4"/><text x="'+(W-R-4)+'" y="'+(Y(rated)-4)+'" text-anchor="end" class="r">rated '+rated+'</text>';
+ const path=(dvs,col,wd)=>{let d="";for(const dd of dvs){if(dd.start>x1)break;const pts=series(dd);if(pts[pts.length-1][0]<x0)continue;d+="M"+pts.map(q=>X(q[0]).toFixed(1)+","+Y(q[1]).toFixed(1)).join("L");}return d?'<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+wd+'" stroke-linejoin="round"/>':"";};
+ const changed=JSON.stringify(M)!==JSON.stringify(M0);
+ if(changed)h+=path(dv0,"var(--mute)",1.5);
+ h+=path(dv,"var(--blue)",2);
+ // phase strip and failed surfacing
+ for(const dd of dv){if(dd.start>x1)break;const pts=series(dd);for(let i=0;i<pts.length-1;i++){const a=Math.max(pts[i][0],x0),b=Math.min(pts[i+1][0],x1);if(b<=a)continue;h+='<rect x="'+X(a)+'" y="6" width="'+Math.max(.5,X(b)-X(a))+'" height="10" fill="'+PHC[pts[i][2]]+'"/>';}
+  if(dd.plan.end>0){const x=X(dd.start+dd.plan.total-dd.plan.t_surf);h+='<circle cx="'+x+'" cy="'+Y(dd.plan.end)+'" r="4" fill="var(--red)"/>';}}
+ h+='</g><rect id="zsel" x="0" y="'+T+'" width="0" height="'+(H-T-B)+'" fill="var(--blue)" opacity=".15"/>';
+ svg.innerHTML=h;
+ svg._map={X,x0,x1,L,R,W,Y,pmax,T,B,H};
+ $("lgorig").style.display=changed?"":"none";
+}
+function niceStep(x,days){if(x<=0)return 1;const e=Math.pow(10,Math.floor(Math.log10(x))),f=x/e;let s=f<1.5?1:f<3.5?2:f<7.5?5:10;s*=e;if(days&&s<1/24)return 1/24;return s;}
+function drawTimeline(dv){
+ const t0=$("t0").value?new Date($("t0").value+"Z"):null;
+ let h='<thead><tr><th>Dive</th><th>Sub-cycle</th><th>Starts</th><th>Park</th><th>Profile from</th><th>Drift</th><th>Dive length</th><th></th></tr></thead><tbody>';
+ for(const d of dv.slice(0,400)){const p=d.plan;const st=t0?new Date(t0.getTime()+d.start*60000).toISOString().slice(0,16).replace("T"," "):"day "+(d.start/1440).toFixed(2);
+  h+='<tr><td>'+d.dive+'</td><td>'+d.sub+'</td><td>'+st+'</td><td>'+I(p.park)+'</td><td>'+I(p.pro)+'</td><td>'+fmtMin(p.t_drift)+'</td><td>'+fmtMin(p.total)+'</td><td>'+(p.end>0?'<b style="color:var(--red)">surface phase at '+I(p.end)+' dbar</b>':'')+'</td></tr>';}
+ $("cyc").innerHTML=h+'</tbody>';
+}
+// hover + zoom
+(function(){
+ const svg=$("ts");let drag=null;
+ const tAt=ev=>{const r=svg.getBoundingClientRect(),mp=svg._map;if(!mp)return null;const px=(ev.clientX-r.left)*mp.W/r.width;return{px,t:mp.x0+(px-mp.L)/(mp.W-mp.L-mp.R)*(mp.x1-mp.x0)};};
+ svg.addEventListener("pointermove",ev=>{const a=tAt(ev);if(!a||!LAST)return;
+  if(drag!==null){const s=$("zsel");s.setAttribute("x",Math.min(drag.px,a.px));s.setAttribute("width",Math.abs(a.px-drag.px));}
+  const d=LAST.dv.find(x=>a.t>=x.start&&a.t<x.start+x.plan.total);
+  if(!d){$("readout").innerHTML="Day "+(a.t/1440).toFixed(2)+": no dive.";return;}
+  const pts=series(d);let ph="",p=0;for(let i=0;i<pts.length-1;i++)if(a.t>=pts[i][0]&&a.t<=pts[i+1][0]){ph=pts[i][2];const fr=(a.t-pts[i][0])/Math.max(1e-9,pts[i+1][0]-pts[i][0]);p=pts[i][1]+fr*(pts[i+1][1]-pts[i][1]);break;}
+  $("readout").innerHTML="Day <b>"+(a.t/1440).toFixed(2)+"</b> · dive <b>"+d.dive+"</b> (sub-cycle "+d.sub+") · <b>"+ph+"</b> · about <b>"+Math.round(p)+"</b> dbar";});
+ svg.addEventListener("pointerdown",ev=>{const a=tAt(ev);if(a){drag=a;svg.setPointerCapture(ev.pointerId);}});
+ svg.addEventListener("pointerup",ev=>{const a=tAt(ev);if(drag&&a&&Math.abs(a.px-drag.px)>8){ZOOM=[Math.max(0,Math.min(a.t,drag.t)),Math.max(a.t,drag.t)];render();}drag=null;const s=$("zsel");if(s)s.setAttribute("width",0);});
+ svg.addEventListener("dblclick",()=>{ZOOM=null;render();});
+ $("unzoom").onclick=()=>{ZOOM=null;render();};
+})();
+// ---- sampling schematic
+function drawSchem(o,runs){
+ const box=$("schem");
+ if(!runs.length){box.innerHTML='<p class="note">No sub-cycle runs, so there is nothing to sample.</p>';return;}
+ let out="";
+ for(const n of runs){
+  const p=divePlan(M,n,o),sm=sampling(M,n,o);
+  const W=600,H=420,L=52,T=48,B=52,colW=(W-L-14)/6;
+  const zmax=Math.max(100,p.pro,p.park)*1.05,Y=z=>T+z/zmax*(H-T-B);
+  let h='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Sampling in sub-cycle '+n+'">';
+  const step=niceStep(zmax/6);
+  for(let z=0;z<=zmax;z+=step)h+='<line x1="'+L+'" x2="'+(W-14)+'" y1="'+Y(z)+'" y2="'+Y(z)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(Y(z)+4)+'" text-anchor="end">'+z+'</text>';
+  h+='<line x1="'+L+'" x2="'+(W-14)+'" y1="'+Y(0)+'" y2="'+Y(0)+'" stroke="var(--blue)" stroke-width="2"/>';
+  h+='<line x1="'+L+'" x2="'+(W-14)+'" y1="'+Y(p.park)+'" y2="'+Y(p.park)+'" stroke="var(--c2)" stroke-dasharray="5 4"/><text x="'+(W-16)+'" y="'+(Y(p.park)-4)+'" text-anchor="end">park '+I(p.park)+'</text>';
+  if(p.pro!==p.park)h+='<line x1="'+L+'" x2="'+(W-14)+'" y1="'+Y(p.pro)+'" y2="'+Y(p.pro)+'" stroke="var(--c4)" stroke-dasharray="5 4"/><text x="'+(W-16)+'" y="'+(Y(p.pro)+13)+'" text-anchor="end">profile from '+I(p.pro)+'</text>';
+  if(p.end>0)h+='<line x1="'+L+'" x2="'+(W-14)+'" y1="'+Y(p.end)+'" y2="'+Y(p.end)+'" stroke="var(--red)" stroke-width="2"/><text x="'+(L+4)+'" y="'+(Y(p.end)-4)+'" class="r">rise times out at '+I(p.end)+' dbar</text>';
+  sm.forEach((s,i)=>{
+   const cx=L+colW*i+colW/2,col="var(--c"+i+")";
+   h+='<text x="'+cx+'" y="16" text-anchor="middle" class="h">'+s.name+'</text>';
+   if(s.s===0){
+    // CTD bins
+    const bands=[[0,g(M,"PB1"),Math.max(g(M,"BLOK",1),1)],[g(M,"PB1"),g(M,"PB2"),Math.max(g(M,"AV1",1),1)*Math.max(g(M,"BLOK",1),1)],[g(M,"PB2"),p.pro,Math.max(g(M,"AV2",1),1)*Math.max(g(M,"BLOK",1),1)]];
+    if(g(M,"PROup",1))for(const [a,b,dz] of bands){const bb=Math.min(b,p.pro);if(bb<=a)continue;h+='<rect x="'+(cx-colW*0.3)+'" y="'+Y(a)+'" width="'+(colW*0.6)+'" height="'+Math.max(1,Y(bb)-Y(a))+'" fill="'+col+'" opacity="'+Math.min(.6,0.12+1.2/dz)+'"><title>CTD bins of '+dz+' dbar from '+a+' to '+I(bb)+'</title></rect>';}
+    else h+='<text x="'+cx+'" y="'+(T+14)+'" text-anchor="middle">PROup 0</text>';
+   }else{
+    if(!s.on){h+='<text x="'+cx+'" y="'+(T+14)+'" text-anchor="middle" class="r">off</text>';}
+    for(const r of s.regions){
+     const a=r.zmin,b=Math.min(r.zmax,p.pro);if(b<=a)continue;
+     h+='<rect x="'+(cx-colW*0.3)+'" y="'+Y(a)+'" width="'+(colW*0.6)+'" height="'+Math.max(1,Y(b)-Y(a))+'" fill="'+col+'" opacity="'+(s.on?0.12:0.05)+'"><title>'+s.name+' region '+r.k+': '+r.zmin+'-'+r.zmax+' dbar every '+r.dz+' dbar, '+r.count+' samples</title></rect>';
+     if(s.on){const px=(Y(b)-Y(a))/Math.max(1,r.count);if(px>=1.5){let d="";for(let z=a;z<b;z+=r.dz)d+="M"+(cx-colW*0.3)+","+Y(z).toFixed(1)+"h"+(colW*0.6).toFixed(1);h+='<path d="'+d+'" stroke="'+col+'" stroke-width="1"/>';}else h+='<rect x="'+(cx-colW*0.3)+'" y="'+Y(a)+'" width="'+(colW*0.6)+'" height="'+Math.max(1,Y(b)-Y(a))+'" fill="'+col+'" opacity=".55"/>';}
+    }
+    if(s.air)h+='<text x="'+cx+'" y="'+(T-8)+'" text-anchor="middle" style="fill:var(--c1);font-weight:700">air ×'+s.air+'</text>';
+   }
+   if(s.drift>0){h+='<circle cx="'+cx+'" cy="'+Y(p.park)+'" r="6" fill="'+col+'" stroke="var(--card)" stroke-width="2"><title>'+s.drift+' drift samples</title></circle><text x="'+(cx+9)+'" y="'+(Y(p.park)+14)+'"'+(s.drift>o.drift_store&&s.s>0?' class="r"':'')+'>×'+s.drift+'</text>';}
+   h+='<text x="'+cx+'" y="'+(H-30)+'" text-anchor="middle" class="h">'+(s.on?s.profile:0)+'</text><text x="'+cx+'" y="'+(H-14)+'" text-anchor="middle">'+(s.s===0?"bins":"samples")+'</text>';
+  });
+  h+='</svg>';
+  out+='<div><h3>Sub-cycle '+n+' <span class="tag">'+chain(M).filter(x=>x[0]===n).map(x=>x[1]).reduce((a,b)=>a+b,0)+' dives</span></h3>'+h+'<p class="note">Drift '+g(M,"Nsam"+n)+' × '+g(M,"SAMmn"+n)+' min at '+I(p.park)+' dbar'+(g(M,"UNBINd")?'; raw CTD scans above '+g(M,"UBZmax")+' dbar (up to '+g(M,"UBn")+')':'')+(g(M,"pHBatN")?'; pH battery on from drift scan '+g(M,"pHBatN"):'')+'.</p></div>';
+ }
+ box.innerHTML=out;
+}
+// ---- save
+function listing(){
+ const ch=[];
+ for(const n of CPU_ORDER)if(M.cpu[n]!==M0.cpu[n])ch.push(n+" "+(M0.cpu[n]===undefined?"(unset)":M0.cpu[n])+" -> "+(M.cpu[n]===undefined?"(unset)":M.cpu[n]));
+ for(const n of SCI_ORDER)if(M.sci[n]!==M0.sci[n])ch.push(n+" "+(M0.sci[n]===undefined?"(unset)":M0.sci[n])+" -> "+(M.sci[n]===undefined?"(unset)":M.sci[n]));
+ if(JSON.stringify(M.sched)!==JSON.stringify(M0.sched))ch.push("sensor schedule changed");
+ const L=["; S2-BGC mission listing written by s2bgc_mission_sim.html","; from: "+NAME,"; changes: "+(ch.length?"":"none")];
+ for(const c of ch)L.push(";   "+c);
+ const cmds=commands(M0,M);if(cmds.length){L.push("; commands for these changes:");for(const c of cmds)L.push(";   "+c.replace(/^; /,""));}
+ for(const n of CPU_ORDER)if(M.cpu[n]!==undefined)L.push(n.padStart(6)+String(M.cpu[n]).padStart(14));
+ const sc=M.sched;
+ if(Object.keys(sc.sens).length){L.push("schedule parameters for sensors (nb=60):");for(let s=0;s<6;s++)if(sc.sens[s])L.push("S"+s+":"+sc.sens[s].map(v=>String(v).padStart(5)).join(""));}
+ if(Object.keys(sc.reg).length){L.push("schedule parameters for depth regions (nb=240):");for(let s=0;s<6;s++)if(sc.reg[s])sc.reg[s].forEach((r,k)=>L.push("S"+s+" "+k+":"+r.map(v=>String(v).padStart(5)).join("")));}
+ if(Object.keys(sc.var).length){L.push("schedule parameters for sensor variables (nb=24):");for(let s=0;s<6;s++)if(sc.var[s])L.push("S"+s+":"+sc.var[s].map(v=>String(v).padStart(6)).join(""));}
+ const sn=SCI_ORDER.filter(n=>M.sci[n]!==undefined);
+ for(let i=0;i<sn.length;i+=4)L.push("| "+sn.slice(i,i+4).map(n=>n.padEnd(11)+" = "+String(M.sci[n]).padStart(5)).join(" | ")+" |");
+ return L.join("\n")+"\n";
+}
+$("savebtn").onclick=()=>{
+ if(!M)return;let name=$("newname").value.trim()||"s2bgc_mission_edited.txt";if(!/\.\w+$/.test(name))name+=".txt";
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([listing()],{type:"text/plain"}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+ $("status").textContent="Saved "+name+" to your downloads.";
+};
+$("copybtn").onclick=async()=>{try{await navigator.clipboard.writeText(listing());$("status").textContent="Copied.";}catch(e){$("preview").closest("details").open=true;$("preview").select();$("status").textContent="Select the preview text and copy it.";}};
+// ---- wiring
+document.addEventListener("input",ev=>{if(ev.target.dataset&&ev.target.dataset.k)onInput(ev);});
+for(const id of["days","t0","down","up","gps","tx","rated"])$(id).addEventListener("input",()=>render());
+$("q").addEventListener("input",buildParamTable);$("show").addEventListener("change",buildParamTable);
+$("resetall").onclick=()=>{M=clone(M0);buildTables();render();};
+$("ex").onclick=()=>load(EXAMPLE,"S2-BGC example (customer standard)");
+$("usepaste").onclick=()=>{const t=$("paste").value;if(t.trim())load(t,"pasted text");};
+$("file").onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>load(String(r.result),f.name);r.readAsText(f);ev.target.value="";};
+let dragN=0;
+window.addEventListener("dragenter",e=>{e.preventDefault();dragN++;$("drop").style.display="grid";});
+window.addEventListener("dragleave",()=>{if(--dragN<=0){dragN=0;$("drop").style.display="none";}});
+window.addEventListener("dragover",e=>e.preventDefault());
+window.addEventListener("drop",e=>{e.preventDefault();dragN=0;$("drop").style.display="none";const f=e.dataTransfer.files[0];if(!f)return;const r=new FileReader();r.onload=()=>load(String(r.result),f.name);r.readAsText(f);});
+let rz;window.addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(render,150);});
+(function(){const d=new Date();d.setUTCMinutes(0,0,0);$("t0").value=d.toISOString().slice(0,16);})();
+load(EXAMPLE,"S2-BGC example (customer standard)");
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# S2-BGC mission simulator
+
+A mission simulator and checker for S2-BGC (BGC SOLO) profiling floats.
+
+**Open [`s2bgc_mission_sim.html`](s2bgc_mission_sim.html) in a browser.** It is one file with no dependencies and works offline. Load a float console log or mission listing, see the dive cycles and the BGC sensor sampling scheme, get a red alarm for settings that could lose the float, edit values and save the result with the commands to send.
+
+* [`S2BGC_MISSION_SIM_README.md`](S2BGC_MISSION_SIM_README.md): every rule, the dive model and the assumptions.
+* [`s2bgc_pressure_test_report.html`](s2bgc_pressure_test_report.html): the latest pressure test, every dangerous mission tried and what each checker caught.
+* `python/`: the command-line checker (`s2bgc_mission_sim.py`) and the pressure test (`s2bgc_pressure_test.py`). Python 3, standard library only.

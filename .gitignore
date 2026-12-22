@@ -1,0 +1,4 @@
+# test outputs
+*.json
+__pycache__/
+*.pyc
