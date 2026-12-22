@@ -66,6 +66,29 @@ Sample counts in the sampling scheme are estimates:
 * **CTD:** BLOK bins above PB1, AV1×BLOK bins down to PB2, and AV2×BLOK bins below that.
 * **Drift samples:** NsamN × EnDrift %, counted from the end of the drift, then decimated by DecDrift.
 
+## Energy budget
+
+The page and the CLI estimate how long the batteries last with the loaded mission and sensor schedule.
+
+**Battery.** 6 Tadiran packs of 8 lithium D cells = 48 cells. Each cell is taken as 19 Ah at 3.6 V (the Tadiran lithium thionyl chloride D-cell rating), so the total is 11.8 MJ. 80 % of that is counted as usable, an estimate to allow for cold, passivation and pump surges, which gives 9.46 MJ.
+
+**Energy per dive of sub-cycle N** is the sum of:
+
+| Part | How it's counted | Default | Source |
+|---|---|---|---|
+| Pump | (TlastN + PmpBtm + MnSfP + Nseek × mxSeek) s × pump power | 7 W | Checkout limits: 14 V × 0.5 A, measured at the surface. Pumping at depth draws more. |
+| CTD | power × rise time, plus each drift sample | 0.4 W, 2 J | Estimate |
+| Science board | power × rise time | 0.1 W | Estimate |
+| DOXY, pH, ECO, OCR, NO3 | samples (profile + drift, plus in-air for DOXY) × energy per sample | 0.3, 0.2, 0.5, 0.2, 15 J | Estimates |
+| GPS, Iridium | power × time on | 0.5 W, 1.5 W | Estimates |
+| Sleep | power × dive length | 5 mW | Estimate |
+
+Dives are counted in sub-cycle order (Cyc0, Cyc1, Cyc2, repeat) until the usable energy runs out. The result says how many dives and years the battery lasts and, if Ndives comes first, how much battery is left at the end of the mission. It also shows which parts use the most.
+
+**Only the battery size and the pump draw come from you or the documents.** Every other input is an estimate, marked in orange on the page. Replace them with measured figures from the sensor datasheets or float engineering data to make the lifetime meaningful. Not modelled: the separate pH bias battery, battery voltage drop with temperature, pump power rising with depth, and failed or repeated Iridium calls.
+
+On the page, edit the inputs under "Energy inputs"; they aren't saved in the mission file. In the CLI, use `--energy KEY=VALUE`, for example `--energy no3_j=12 --energy pump_w=10`. The keys are `cells`, `cell_ah`, `cell_v`, `usable`, `pump_w`, `ctd_w`, `sci_w`, `ctd_drift_j`, `doxy_j`, `ph_j`, `eco_j`, `ocr_j`, `no3_j`, `gps_w`, `iri_w` and `sleep_w`.
+
 ## Rules
 
 **Alarms** are settings that could lose the float or its data. They show as a red banner on the page, and the CLI exits with code 1. **Warnings** are likely mistakes. **Notes** are for information. Rules for a sub-cycle only apply to sub-cycles that actually run within Ndives.
@@ -203,10 +226,10 @@ A case passes when each checker:
 * raises none of the forbidden ones
 * raises no unexpected alarm
 
-The page and Python must also agree exactly, and the parameter tables in the two files must be identical.
+The page and Python must also agree exactly, including the energy budget, and the parameter and energy tables in the two files must be identical.
 
 The report is `failed_mission_Test.pdf` at the top level. The script writes `python/failed_mission_Test.html` and prints it to PDF with headless Microsoft Edge; use `--no-pdf` to skip that step. Neither the HTML nor `python/s2bgc_pressure_test_results.json` is committed.
 
 ## Keeping the two copies in step
 
-`CPU_TABLE`, `SCI_TABLE` and `EXAMPLE` are written out in full in both `s2bgc_mission_sim.py` and `s2bgc_mission_sim.html`. The checks are also written twice, once in Python and once in JavaScript. If you change one, change the other and rerun the pressure test, which fails if they drift apart.
+`CPU_TABLE`, `SCI_TABLE`, `ENERGY_TABLE` and `EXAMPLE` are written out in full in both `s2bgc_mission_sim.py` and `s2bgc_mission_sim.html`. The checks are also written twice, once in Python and once in JavaScript. If you change one, change the other and rerun the pressure test, which fails if they drift apart.

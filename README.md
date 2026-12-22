@@ -2,7 +2,7 @@
 
 A mission simulator and checker for S2-BGC (BGC SOLO) profiling floats.
 
-**Open [`s2bgc_mission_sim.html`](s2bgc_mission_sim.html) in a browser.** It is one file with no dependencies and works offline. Load a float console log or mission listing, see the dive cycles and the BGC sensor sampling scheme, get a red alarm for settings that could lose the float, edit values and save the result with the commands to send.
+**Open [`s2bgc_mission_sim.html`](s2bgc_mission_sim.html) in a browser.** It is one file with no dependencies and works offline. Load a float console log or mission listing, see the dive cycles and the BGC sensor sampling scheme, get a red alarm for settings that could lose the float, estimate battery lifetime, edit values and save the result with the commands to send.
 
 * [`S2BGC_MISSION_SIM_README.md`](S2BGC_MISSION_SIM_README.md): every rule, the dive model and the assumptions.
 * [`failed_mission_Test.pdf`](failed_mission_Test.pdf): the latest pressure test. It lists every dangerous mission and every common mistake tried, and what each checker caught.

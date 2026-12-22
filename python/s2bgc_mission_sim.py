@@ -236,6 +236,33 @@ ASSUMPTIONS = {
     "dense": 1000,       # tool threshold: warn above this many samples per profile per sensor
 }
 
+# Energy budget inputs: key|label|default|unit|source.  Only the battery and the
+# pump draw come from the user or the documents; the rest are estimates to be
+# replaced with measured values.  Same block in the page.
+ENERGY_TABLE = """
+cells|Battery cells|48|cells|You: 6 Tadiran packs x 8 lithium D cells
+cell_ah|Capacity per cell|19|Ah|Tadiran lithium D-cell datasheet (TL-5930 class); check your cell model
+cell_v|Cell voltage|3.6|V|Tadiran lithium thionyl chloride, nominal
+usable|Usable fraction|80|%|Estimate: allowance for cold, passivation and pump surges
+pump_w|Pump power|7|W|Checkout limits: 14 V x 0.5 A at the surface (more at depth)
+ctd_w|CTD while profiling|0.4|W|Estimate
+sci_w|Science board while profiling|0.1|W|Estimate
+ctd_drift_j|CTD drift sample|2|J|Estimate
+doxy_j|DOXY sample|0.3|J|Estimate
+ph_j|pH sample|0.2|J|Estimate
+eco_j|ECO sample|0.5|J|Estimate
+ocr_j|OCR sample|0.2|J|Estimate
+no3_j|NO3 (SUNA) sample|15|J|Estimate
+gps_w|GPS while on|0.5|W|Estimate
+iri_w|Iridium while on|1.5|W|Estimate
+sleep_w|Sleep (CPU and boards)|0.005|W|Estimate
+"""
+ENERGY_ORDER = [r[0] for r in _table(ENERGY_TABLE)]
+ENERGY = {r[0]: {"label": r[1], "default": float(r[2]), "unit": r[3], "src": r[4]} for r in _table(ENERGY_TABLE)}
+SENS_J = {1: "doxy_j", 2: "ph_j", 3: "eco_j", 4: "ocr_j", 5: "no3_j"}
+EN_PARTS = ["Pump", "CTD", "Science board", "DOXY", "pH", "ECO", "OCR", "NO3", "GPS", "Iridium", "Sleep"]
+
+
 EXAMPLE = """; S2-BGC example mission: Customer_S2-BGC-updates standard values,
 ; with Cyc0 1 and Cyc1 1 so all three sub-cycles show (as in a typical
 ; deployment), and the sensor schedule from a 2025 lab configuration.
@@ -890,6 +917,78 @@ def simulate(m, days, opt=None):
     return dives
 
 
+def dive_sequence(m, limit):
+    """Sub-cycle of each dive in order: 0 for Cyc0 dives, 1 for Cyc1, 2 for Cyc2, repeat."""
+    cyc = [g(m, "Cyc0"), g(m, "Cyc1"), g(m, "Cyc2")]
+    if all(c <= 0 for c in cyc):
+        return
+    k, n = 0, 0
+    while k < limit:
+        for _ in range(max(cyc[n], 0)):
+            if k >= limit:
+                return
+            yield n
+            k += 1
+        n = (n + 1) % 3
+
+
+def dive_energy(m, n, o, e):
+    """Joules used by one dive of sub-cycle n, by part."""
+    p = dive_plan(m, n, o)
+    rise_s = p["t_rise"] * 60.0
+    nsam = max(g(m, "Nsam%d" % n), 0)
+    pump_s = (max(g(m, "Tlast%d" % n), 0) + max(g(m, "PmpBtm"), 0) + max(g(m, "MnSfP"), 0)
+              + max(g(m, "Nseek"), 0) * max(g(m, "mxSeek"), 0))
+    out = dict.fromkeys(EN_PARTS, 0.0)
+    out["Pump"] = e["pump_w"] * pump_s
+    out["CTD"] = (e["ctd_w"] * rise_s if g(m, "PROup", 1) else 0.0) + e["ctd_drift_j"] * nsam
+    out["Science board"] = e["sci_w"] * rise_s
+    for smp in sampling(m, n, o)[1:]:
+        cnt = smp["profile"] + smp["drift"] + smp.get("air", 0)
+        out[SENSORS[smp["s"]]] = e[SENS_J[smp["s"]]] * cnt
+    out["GPS"] = e["gps_w"] * p["t_gps"] * 60.0
+    out["Iridium"] = e["iri_w"] * p["t_tx"] * 60.0
+    out["Sleep"] = e["sleep_w"] * p["total"] * 60.0
+    return out
+
+
+def energy(m, opt=None, eopt=None, max_dives=100000):
+    """Energy budget: how many dives and days the battery lasts, and what uses it."""
+    o = dict(ASSUMPTIONS)
+    o.update(opt or {})
+    e = {k: ENERGY[k]["default"] for k in ENERGY_ORDER}
+    e.update(eopt or {})
+    usable = max(e["cells"], 0) * max(e["cell_ah"], 0) * max(e["cell_v"], 0) * 3600.0 * max(min(e["usable"], 100), 0) / 100.0
+    per = {n: dive_energy(m, n, o, e) for n in range(3)}
+    tot = {n: sum(per[n].values()) for n in range(3)}
+    mins = {n: dive_plan(m, n, o)["total"] for n in range(3)}
+    nd = g(m, "Ndives")
+    res = {"usable_j": usable, "per_dive": per, "per_dive_total": tot, "dive_minutes": mins,
+           "battery_dives": 0, "battery_days": 0.0, "mission_dives": 0, "mission_days": 0.0,
+           "mission_used_j": 0.0, "used_by": dict.fromkeys(EN_PARTS, 0.0), "limited_by": "none"}
+    used, t, k = 0.0, 0.0, 0
+    for n in dive_sequence(m, max_dives):
+        if tot[n] <= 0 or used + tot[n] > usable:
+            break
+        used += tot[n]
+        t += mins[n]
+        k += 1
+        if k <= nd:
+            res["mission_dives"], res["mission_days"], res["mission_used_j"] = k, t / 1440.0, used
+            for part in EN_PARTS:
+                res["used_by"][part] += per[n][part]
+    res["battery_dives"], res["battery_days"] = k, t / 1440.0
+    if k == 0:
+        res["limited_by"] = "none"
+    elif k >= max_dives:
+        res["limited_by"] = "Ndives" if nd <= max_dives else "none"
+    else:
+        res["limited_by"] = "Ndives" if nd < k else "battery"
+    if res["limited_by"] == "Ndives":
+        res["mission_dives"] = min(nd, k)
+    return res
+
+
 def series(dive):
     """(t, pressure, phase) points for one dive."""
     p, t = dive["plan"], dive["start"]
@@ -922,7 +1021,7 @@ def fmt_min(x):
     return "%.1f d" % (x / 1440.0)
 
 
-def report(m, days, opt, show_params):
+def report(m, days, opt, show_params, eopt=None):
     o = dict(ASSUMPTIONS)
     o.update(opt or {})
     out = []
@@ -966,6 +1065,20 @@ def report(m, days, opt, show_params):
                 regs = ", ".join("%d-%d/%d" % (r["zmin"], r["zmax"], r["dz"]) for r in smp["regions"])
                 w("  %-5s %s profile %4d, drift %3d%s  [%s]" % (smp["name"], "on " if smp["on"] else "OFF", smp["profile"],
                                                              smp["drift"], (", in-air %d" % smp["air"]) if smp.get("air") else "", regs))
+    en = energy(m, o, eopt)
+    if running(m):
+        w("")
+        w("Energy budget (estimate; see the README for which inputs are measured):")
+        w("  usable battery %.2f MJ" % (en["usable_j"] / 1e6))
+        for n in running(m):
+            pd = en["per_dive"][n]
+            top = sorted(pd.items(), key=lambda x: -x[1])[:3]
+            w("  sub-cycle %d dive: %.1f kJ (%s)" % (n, en["per_dive_total"][n] / 1000.0,
+              ", ".join("%s %.1f" % (k, v / 1000.0) for k, v in top)))
+        w("  battery lasts about %d dives, %.1f years" % (en["battery_dives"], en["battery_days"] / 365.25))
+        if en["limited_by"] == "Ndives":
+            w("  the mission ends first, at Ndives %d (%.1f years), with %.0f %% of the battery left"
+              % (g(m, "Ndives"), en["mission_days"] / 365.25, 100 * (1 - en["mission_used_j"] / en["usable_j"]) if en["usable_j"] else 0))
     dv = simulate(m, days, o)
     w("")
     w("Timeline, first %d days (%d dives):" % (days, len(dv)))
@@ -1028,6 +1141,8 @@ def main(argv=None):
     ap.add_argument("--tx", type=float, default=ASSUMPTIONS["tx"], help="Iridium, minutes")
     ap.add_argument("--params", action="store_true", help="list every parameter with its meaning")
     ap.add_argument("--json", action="store_true", help="print the findings as JSON")
+    ap.add_argument("--energy", action="append", metavar="KEY=VALUE",
+                    help="energy budget input, e.g. no3_j=12 (keys: %s)" % ", ".join(ENERGY_ORDER))
     a = ap.parse_args(argv)
     if a.write_example:
         with open(a.write_example, "w", encoding="utf-8") as fh:
@@ -1043,11 +1158,17 @@ def main(argv=None):
         ap.error("give a FILE or --example")
     m = apply_sets(parse(text), a.set)
     opt = {"rated": a.rated, "down": a.down, "up": a.up, "gps": a.gps, "tx": a.tx}
+    eopt = {}
+    for kv in a.energy or []:
+        k, _, v = kv.partition("=")
+        if k not in ENERGY:
+            ap.error("unknown energy key %r" % k)
+        eopt[k] = float(v)
     if a.json:
         print(json.dumps({"findings": check(m, opt),
                           "chain": chain(m)}, indent=1))
     else:
-        print(report(m, a.days, opt, a.params))
+        print(report(m, a.days, opt, a.params, eopt))
     return 1 if any(x["level"] == "alarm" for x in check(m, opt)) else 0
 
 

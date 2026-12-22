@@ -236,6 +236,12 @@ def real_logs(pattern):
     return out
 
 
+def energy_key(text):
+    e = sim.energy(sim.parse(text))
+    return [e["battery_dives"], e["mission_dives"], round(e["usable_j"]),
+            round(e["per_dive_total"][0]), round(e["per_dive_total"][1]), round(e["per_dive_total"][2])]
+
+
 def run_python(cases):
     res = {}
     for c in cases:
@@ -268,8 +274,9 @@ document.getElementById("f").onload=async()=>{
  try{
   const S=document.getElementById("f").contentWindow.S2BGC;
   const cases=await (await fetch("/__cases.json")).json();
-  const out={tables:{CPU_TABLE:S.CPU_TABLE,SCI_TABLE:S.SCI_TABLE,EXAMPLE:S.EXAMPLE},results:{},ua:navigator.userAgent};
-  for(const c of cases){out.results[c.name]=S.check(S.parse(c.text)).map(x=>[x.id,x.level]);}
+  const out={tables:{CPU_TABLE:S.CPU_TABLE,SCI_TABLE:S.SCI_TABLE,ENERGY_TABLE:S.ENERGY_TABLE,EXAMPLE:S.EXAMPLE},results:{},energy:{},ua:navigator.userAgent};
+  for(const c of cases){const m=S.parse(c.text);out.results[c.name]=S.check(m).map(x=>[x.id,x.level]);
+   const e=S.energy(m);out.energy[c.name]=[e.battery_dives,e.mission_dives,Math.round(e.usable_j),Math.round(e.per_dive_total[0]),Math.round(e.per_dive_total[1]),Math.round(e.per_dive_total[2])];}
   const r=await fetch("/__results",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(out)});
   st.textContent="Ran "+cases.length+" cases in the page and sent the results ("+r.status+"). You can close this tab.";
  }catch(e){st.textContent="Failed: "+e;}
@@ -338,6 +345,12 @@ def write_report(cases, py, js, tables_ok, logs):
         jf = js["results"].get(name) if js else None
         ok_py, miss, extra, surprise = judge(c, pf) if not is_log else (True, [], [], [])
         same = (jf is not None and sorted(map(tuple, jf)) == sorted(map(tuple, pf)))
+        en_same = True
+        if js and "energy" in js:
+            pe, je = energy_key(text), js["energy"].get(name)
+            # per-dive joules may differ by 1 from rounding a .5 differently
+            en_same = je is not None and pe[:3] == je[:3] and all(abs(a - b) <= 1 for a, b in zip(pe[3:], je[3:]))
+        same = same and en_same
         ok_js = judge(c, jf)[0] if (jf is not None and not is_log) else (jf is not None)
         ok = ok_py and (ok_js and same if js else True)
         n_ok += ok
@@ -376,7 +389,7 @@ def write_report(cases, py, js, tables_ok, logs):
         if unexp:
             note += "unexpected " + ", ".join(unexp) + ". "
         if js and not same:
-            note += "page and Python differ. "
+            note += "page and Python differ%s. " % ("" if en_same else " (energy budget)")
         tr.append('<tr class="%s"><td><b>%s</b><br><small>%s</small></td><td>%s</td><td>%s</td><td>%s</td><td class="res">%s<small>%s</small></td></tr>'
                   % ("pass" if ok else "fail", html.escape(name), html.escape(what), exp.strip(), chips(pf), chips(jf),
                      "PASS" if ok else "FAIL", html.escape(note)))
@@ -410,7 +423,7 @@ tr.sec th{background:var(--panel);color:var(--ink);font-size:15px;padding-top:10
 <div class="fig"><b>%s</b><span>page checker ran</span></div>
 <div class="fig"><b>%s</b><span>parameter tables identical in page and Python</span></div>
 <div class="fig"><b>%d</b><span>real float logs checked</span></div></div>
-<section><p>A case passes when each checker raises every expected finding at the expected level, raises none of the "not" findings, raises no alarm it shouldn't, and the page and Python agree exactly. Red chips are alarms (settings that could lose the float or its data), orange are warnings, grey are notes. Rated depth 2000 dbar (confirmed). Assumed: descent and ascent 10 cm/s, GPS 2 min, Iridium 10 min.</p>
+<section><p>A case passes when each checker raises every expected finding at the expected level, raises none of the "not" findings, raises no alarm it shouldn't, and the page and Python agree exactly, including the energy budget (dives until the battery runs out and energy per dive). Red chips are alarms (settings that could lose the float or its data), orange are warnings, grey are notes. Rated depth 2000 dbar (confirmed). Assumed: descent and ascent 10 cm/s, GPS 2 min, Iridium 10 min.</p>
 <table><thead><tr><th>Case, what was tried</th><th>Expected</th><th>Python caught</th><th>Page caught</th><th>Result</th></tr></thead><tbody>
 %s
 </tbody></table></section></main></body></html>""" % (
@@ -463,7 +476,8 @@ def main():
     tables_ok = None
     if js:
         t = js["tables"]
-        tables_ok = (t["CPU_TABLE"] == sim.CPU_TABLE and t["SCI_TABLE"] == sim.SCI_TABLE and t["EXAMPLE"] == sim.EXAMPLE)
+        tables_ok = (t["CPU_TABLE"] == sim.CPU_TABLE and t["SCI_TABLE"] == sim.SCI_TABLE
+                     and t.get("ENERGY_TABLE") == sim.ENERGY_TABLE and t["EXAMPLE"] == sim.EXAMPLE)
     n_ok = write_report(cases, py, js, tables_ok, logs)
     pdf = (not a.no_pdf) and to_pdf(REPORT_HTML, REPORT_PDF)
     print("%d / %d cases passed (page %s, tables identical: %s). Report: %s"
