@@ -142,7 +142,7 @@ These are not in the documents:
 
 Here is how to use the page:
 
-* **Load a mission:** use "Open log or mission file", drag a file onto the page, or paste the text.
+* **Load a mission:** drag a file onto the page, or paste the text.
 * **Sub-cycle settings:** a grid of Cyc, Ztar, Zpro, Tlast, Fall, Pwait, Rise, SAMmn and Nsam for sub-cycles 0, 1 and 2. Sub-cycles that don't run are dimmed.
 * **Sensor schedule:** editable EnSen, EnDrift and DecDrift, plus five regions per sensor.
 * **Science EEPROM:** each value with its range and the customer standard value.

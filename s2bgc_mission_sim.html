@@ -116,8 +116,6 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--blue);min-height:32px
  <h1>S2-BGC mission simulator</h1>
  <p class="sub">Load an S2-BGC (BGC SOLO) console log or mission listing: the <code>EEP&gt; 1</code> or <code>EEP&gt; a</code> mission dump, with the <code>PRM&gt; s</code> sensor schedule and <code>PRM&gt; d</code> science EEPROM if you have them. See what the float would do, check for settings that could lose it, change any value and save the result with the commands to send.</p>
  <div class="bar">
-  <label class="btn pri" for="file" style="display:inline-flex;align-items:center">Open log or mission file…</label>
-  <input type="file" id="file" accept=".txt,.log,.cfg,.mis,text/plain" hidden>
   <button id="ex" type="button">Load example</button>
   <span class="mname" id="mname"></span>
  </div>
@@ -1023,7 +1021,6 @@ $("q").addEventListener("input",buildParamTable);$("show").addEventListener("cha
 $("resetall").onclick=()=>{M=clone(M0);buildTables();render();};
 $("ex").onclick=()=>load(EXAMPLE,"S2-BGC example (customer standard)");
 $("usepaste").onclick=()=>{const t=$("paste").value;if(t.trim())load(t,"pasted text");};
-$("file").onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>load(String(r.result),f.name);r.readAsText(f);ev.target.value="";};
 let dragN=0;
 window.addEventListener("dragenter",e=>{e.preventDefault();dragN++;$("drop").style.display="grid";});
 window.addEventListener("dragleave",()=>{if(--dragN<=0){dragN=0;$("drop").style.display="none";}});
