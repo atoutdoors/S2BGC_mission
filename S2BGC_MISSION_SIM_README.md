@@ -147,7 +147,7 @@ Here is how to use the page:
 * **Sensor schedule:** editable EnSen, EnDrift and DecDrift, plus five regions per sensor.
 * **Science EEPROM:** each value with its range and the customer standard value.
 * **All mission parameters:** every value with its meaning, grouped by command. You can search them, and filter to show only changed values or values that differ from standard.
-* **Time series:** drag to zoom, double-click to reset. A red dot marks a dive whose rise timed out under water. The grey line is the mission as loaded.
+* **Time series:** drag to zoom, double-click to reset. A red dot marks a dive whose rise timed out under water. Only the current mission is drawn; the summary figures show "was …" for values you changed.
 * **Sampling scheme:** one diagram per sub-cycle that runs.
 * **Save:** writes a listing the page can load again, with a header of changes. It also lists the commands to send:
   * Iridium group commands with every value of the group, in order
