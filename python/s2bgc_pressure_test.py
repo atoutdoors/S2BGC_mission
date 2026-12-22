@@ -267,20 +267,26 @@ def judge(case, found):
 HARNESS = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>S2-BGC pressure test runner</title>
 <style>body{font:16px/1.5 "Segoe UI",system-ui,sans-serif;margin:2em;max-width:60em}</style></head><body>
 <h1>S2-BGC pressure test runner</h1><p id="st">Loading the simulator page…</p>
-<iframe id="f" src="/s2bgc_mission_sim.html" style="width:100%;height:300px;border:1px solid #ccc"></iframe>
+<iframe id="f" src="/s2bgc_mission_sim.html" style="width:49%;height:300px;border:1px solid #ccc"></iframe>
+<iframe id="b" src="/s2bgc_mission_sim_beta.html" style="width:49%;height:300px;border:1px solid #ccc"></iframe>
 <script>
-document.getElementById("f").onload=async()=>{
+const loaded=id=>new Promise(r=>{const f=document.getElementById(id);if(f.contentWindow&&f.contentWindow.S2BGC)r();else f.addEventListener("load",r,{once:true});});
+window.addEventListener("load",async()=>{
  const st=document.getElementById("st");
  try{
-  const S=document.getElementById("f").contentWindow.S2BGC;
+  await loaded("f");await loaded("b");
+  const S=document.getElementById("f").contentWindow.S2BGC,B=document.getElementById("b").contentWindow.S2BGC;
   const cases=await (await fetch("/__cases.json")).json();
-  const out={tables:{CPU_TABLE:S.CPU_TABLE,SCI_TABLE:S.SCI_TABLE,ENERGY_TABLE:S.ENERGY_TABLE,EXAMPLE:S.EXAMPLE},results:{},energy:{},ua:navigator.userAgent};
-  for(const c of cases){const m=S.parse(c.text);out.results[c.name]=S.check(m).map(x=>[x.id,x.level]);
-   const e=S.energy(m);out.energy[c.name]=[e.battery_dives,e.mission_dives,Math.round(e.usable_j),Math.round(e.per_dive_total[0]),Math.round(e.per_dive_total[1]),Math.round(e.per_dive_total[2])];}
+  const out={tables:{CPU_TABLE:S.CPU_TABLE,SCI_TABLE:S.SCI_TABLE,EXAMPLE:S.EXAMPLE,
+    beta_CPU_TABLE:B.CPU_TABLE,beta_SCI_TABLE:B.SCI_TABLE,beta_EXAMPLE:B.EXAMPLE,ENERGY_TABLE:B.ENERGY_TABLE,main_has_energy:!!S.energy},
+   results:{},beta_results:{},energy:{},ua:navigator.userAgent};
+  for(const c of cases){out.results[c.name]=S.check(S.parse(c.text)).map(x=>[x.id,x.level]);
+   const m=B.parse(c.text);out.beta_results[c.name]=B.check(m).map(x=>[x.id,x.level]);
+   const e=B.energy(m);out.energy[c.name]=[e.battery_dives,e.mission_dives,Math.round(e.usable_j),Math.round(e.per_dive_total[0]),Math.round(e.per_dive_total[1]),Math.round(e.per_dive_total[2])];}
   const r=await fetch("/__results",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(out)});
   st.textContent="Ran "+cases.length+" cases in the page and sent the results ("+r.status+"). You can close this tab.";
  }catch(e){st.textContent="Failed: "+e;}
-};
+});
 </script></body></html>"""
 
 
@@ -303,7 +309,7 @@ def serve_and_wait(cases, port, wait):
             elif self.path.startswith("/__run"):
                 body = HARNESS.encode()
                 ctype = "text/html; charset=utf-8"
-            elif self.path.split("?")[0] == "/s2bgc_mission_sim.html":
+            elif self.path.split("?")[0] in ("/s2bgc_mission_sim.html", "/s2bgc_mission_sim_beta.html"):
                 return super().do_GET()
             else:
                 self.send_error(404)
@@ -350,7 +356,9 @@ def write_report(cases, py, js, tables_ok, logs):
             pe, je = energy_key(text), js["energy"].get(name)
             # per-dive joules may differ by 1 from rounding a .5 differently
             en_same = je is not None and pe[:3] == je[:3] and all(abs(a - b) <= 1 for a, b in zip(pe[3:], je[3:]))
-        same = same and en_same
+        bj = js["beta_results"].get(name) if js and "beta_results" in js else None
+        beta_same = (not js) or (bj is not None and sorted(map(tuple, bj)) == sorted(map(tuple, pf)))
+        same = same and en_same and beta_same
         ok_js = judge(c, jf)[0] if (jf is not None and not is_log) else (jf is not None)
         ok = ok_py and (ok_js and same if js else True)
         n_ok += ok
@@ -389,7 +397,7 @@ def write_report(cases, py, js, tables_ok, logs):
         if unexp:
             note += "unexpected " + ", ".join(unexp) + ". "
         if js and not same:
-            note += "page and Python differ%s. " % ("" if en_same else " (energy budget)")
+            note += "page and Python differ%s. " % ("" if en_same and beta_same else " (beta page)" if en_same else " (energy budget)")
         tr.append('<tr class="%s"><td><b>%s</b><br><small>%s</small></td><td>%s</td><td>%s</td><td>%s</td><td class="res">%s<small>%s</small></td></tr>'
                   % ("pass" if ok else "fail", html.escape(name), html.escape(what), exp.strip(), chips(pf), chips(jf),
                      "PASS" if ok else "FAIL", html.escape(note)))
@@ -416,14 +424,14 @@ tr.sec th{background:var(--panel);color:var(--ink);font-size:15px;padding-top:10
  .figs{grid-template-columns:repeat(5,1fr);margin:10px 0}.fig{padding:6px 10px}.fig b{font-size:18px}section{border:0;padding:0;overflow:visible}
  table{font-size:10.5px}th,td{padding:3px 5px}tr{break-inside:avoid}.c{font-size:9.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}tr.sec th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body><header><div class="wrap"><h1>S2-BGC failed mission test</h1>
-<p>Every mission below was run through the Python checker (s2bgc_mission_sim.py) and the page's own checker (s2bgc_mission_sim.html). Generated %s.</p></div></header>
+<p>Every mission below was run through the Python checker (s2bgc_mission_sim.py) and the checkers in the released page (s2bgc_mission_sim.html) and the beta page (s2bgc_mission_sim_beta.html). Generated %s.</p></div></header>
 <main class="wrap"><div class="figs">
 <div class="fig"><b>%d / %d</b><span>cases passed</span></div>
 <div class="fig"><b>%d</b><span>cases that must raise an alarm</span></div>
 <div class="fig"><b>%s</b><span>page checker ran</span></div>
 <div class="fig"><b>%s</b><span>parameter tables identical in page and Python</span></div>
 <div class="fig"><b>%d</b><span>real float logs checked</span></div></div>
-<section><p>A case passes when each checker raises every expected finding at the expected level, raises none of the "not" findings, raises no alarm it shouldn't, and the page and Python agree exactly, including the energy budget (dives until the battery runs out and energy per dive). Red chips are alarms (settings that could lose the float or its data), orange are warnings, grey are notes. Rated depth 2000 dbar (confirmed). Assumed: descent and ascent 10 cm/s, GPS 2 min, Iridium 10 min.</p>
+<section><p>A case passes when each checker raises every expected finding at the expected level, raises none of the "not" findings, raises no alarm it shouldn't, and the released page, the beta page and Python agree exactly. The beta page's energy budget (with placeholder energy values) must also match Python's. Red chips are alarms (settings that could lose the float or its data), orange are warnings, grey are notes. Rated depth 2000 dbar (confirmed). Assumed: descent and ascent 10 cm/s, GPS 2 min, Iridium 10 min.</p>
 <table><thead><tr><th>Case, what was tried</th><th>Expected</th><th>Python caught</th><th>Page caught</th><th>Result</th></tr></thead><tbody>
 %s
 </tbody></table></section></main></body></html>""" % (
@@ -476,8 +484,10 @@ def main():
     tables_ok = None
     if js:
         t = js["tables"]
-        tables_ok = (t["CPU_TABLE"] == sim.CPU_TABLE and t["SCI_TABLE"] == sim.SCI_TABLE
-                     and t.get("ENERGY_TABLE") == sim.ENERGY_TABLE and t["EXAMPLE"] == sim.EXAMPLE)
+        tables_ok = (t["CPU_TABLE"] == sim.CPU_TABLE and t["SCI_TABLE"] == sim.SCI_TABLE and t["EXAMPLE"] == sim.EXAMPLE
+                     and t["beta_CPU_TABLE"] == sim.CPU_TABLE and t["beta_SCI_TABLE"] == sim.SCI_TABLE
+                     and t["beta_EXAMPLE"] == sim.EXAMPLE and t.get("ENERGY_TABLE") == sim.ENERGY_TABLE
+                     and not t.get("main_has_energy"))
     n_ok = write_report(cases, py, js, tables_ok, logs)
     pdf = (not a.no_pdf) and to_pdf(REPORT_HTML, REPORT_PDF)
     print("%d / %d cases passed (page %s, tables identical: %s). Report: %s"

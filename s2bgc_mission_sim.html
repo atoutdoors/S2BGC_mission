@@ -67,13 +67,6 @@ section,#params{background:var(--card);border:1px solid var(--line);border-radiu
 .legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
 .schem{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:18px;margin-top:10px}
 .schem h3{margin:0 0 4px}
-.enbar{display:flex;height:26px;border-radius:6px;overflow:hidden;background:var(--panel);margin:4px 0 2px}
-.enbar span{display:block;height:100%}
-.enrow{margin:10px 0}.enrow b{font-size:14px}.enrow small{color:var(--mute);font-size:12.5px}
-.enleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--mute);margin:8px 0}
-.enleg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-td.src{font-size:12px;color:var(--mute)}td.src.est{color:var(--orange)}
-#entab input{width:7em;min-height:36px}
 .schem svg{width:100%;height:auto;display:block;background:var(--sea);border:1px solid var(--line);border-radius:10px}
 svg text{fill:var(--mute);font-size:11px;font-family:inherit}
 svg text.h{fill:var(--ink);font-size:13px;font-weight:700}
@@ -112,7 +105,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--blue);min-height:32px
  #params{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
  #params table{font-size:13px}
 }
-@media(max-width:1149px){.layout{display:flex;flex-direction:column}.left{display:contents}#summary{order:1}#series{order:2}#params{order:3}#sampling{order:4}#energy{order:5}}
+@media(max-width:1149px){.layout{display:flex;flex-direction:column}.left{display:contents}#summary{order:1}#series{order:2}#params{order:3}#sampling{order:4}}
 @media(max-width:600px){section,#params{border-radius:10px;padding:18px 14px}header{padding:22px 0 18px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -166,19 +159,6 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--blue);min-height:32px
  <h2>Sampling scheme</h2>
  <p class="sub">Where each sensor samples in one dive of each sub-cycle that runs. Depth is down the page. Ticks are the profile sample depths from the sensor schedule (PRM&gt; s); the dot at park depth is drift sampling, and the mark above the surface is in-air O2. Counts are estimates from the settings.</p>
  <div class="schem" id="schem"></div>
-</section>
-
-<section id="energy">
- <h2>Energy budget</h2>
- <p class="sub">How long the batteries last with this mission and sensor schedule. Energy per dive is pump seconds (TlastN + PmpBtm + MnSfP + seeks) × pump power, CTD and science board power × rise time, each sensor sample × its energy, GPS and Iridium power × time on, and sleep power × dive length. Dives are counted in sub-cycle order until the usable energy runs out.</p>
- <p class="sub" id="encaveat"></p>
- <div class="figs" id="enfigs"></div>
- <div id="enbars"></div>
- <details open><summary>Energy inputs</summary>
-  <p class="note">Edit any value and the budget updates. These inputs aren't saved in the mission file.</p>
-  <div class="scroll"><table id="entab"></table></div>
-  <div class="bar"><button id="enreset" type="button">Reset energy inputs</button></div>
- </details>
 </section>
 </div>
 
@@ -354,24 +334,6 @@ SOLOsn|*|||Float serial number
 CPUsn|*|||CPU board serial number
 AUXsn|*|||Auxiliary board serial number
 CTDsn|*|||CTD serial number
-`;
-const ENERGY_TABLE=`
-cells|Battery cells|48|cells|You: 6 Tadiran packs x 8 lithium D cells
-cell_ah|Capacity per cell|19|Ah|Tadiran lithium D-cell datasheet (TL-5930 class); check your cell model
-cell_v|Cell voltage|3.6|V|Tadiran lithium thionyl chloride, nominal
-usable|Usable fraction|80|%|Estimate: allowance for cold, passivation and pump surges
-pump_w|Pump power|7|W|Checkout limits: 14 V x 0.5 A at the surface (more at depth)
-ctd_w|CTD while profiling|0.4|W|Estimate
-sci_w|Science board while profiling|0.1|W|Estimate
-ctd_drift_j|CTD drift sample|2|J|Estimate
-doxy_j|DOXY sample|0.3|J|Estimate
-ph_j|pH sample|0.2|J|Estimate
-eco_j|ECO sample|0.5|J|Estimate
-ocr_j|OCR sample|0.2|J|Estimate
-no3_j|NO3 (SUNA) sample|15|J|Estimate
-gps_w|GPS while on|0.5|W|Estimate
-iri_w|Iridium while on|1.5|W|Estimate
-sleep_w|Sleep (CPU and boards)|0.005|W|Estimate
 `;
 const SCI_TABLE=`
 aSerNo||0|9999|Serial number
@@ -816,48 +778,6 @@ function simulate(m,days,opt){
  for(const [n,k] of chain(m)){for(let i=0;i<k;i++){if(t>=horizon)return dives;const p=divePlan(m,n,o);if(p.total<=0)return dives;num++;dives.push({dive:num,sub:n,start:t,plan:p});t+=p.total;}}
  return dives;
 }
-const ENERGY={},ENERGY_ORDER=[];
-for(const r of rows(ENERGY_TABLE)){ENERGY[r[0]]={label:r[1],default:+r[2],unit:r[3],src:r[4]};ENERGY_ORDER.push(r[0]);}
-const SENS_J={1:"doxy_j",2:"ph_j",3:"eco_j",4:"ocr_j",5:"no3_j"};
-const EN_PARTS=["Pump","CTD","Science board","DOXY","pH","ECO","OCR","NO3","GPS","Iridium","Sleep"];
-function* diveSequence(m,limit){
- const cyc=[g(m,"Cyc0"),g(m,"Cyc1"),g(m,"Cyc2")];
- if(cyc.every(c=>c<=0))return;
- let k=0,n=0;
- while(k<limit){for(let i=0;i<Math.max(cyc[n],0);i++){if(k>=limit)return;yield n;k++;}n=(n+1)%3;}
-}
-function diveEnergy(m,n,o,e){
- const p=divePlan(m,n,o),rise_s=p.t_rise*60,nsam=Math.max(g(m,"Nsam"+n),0);
- const pump_s=Math.max(g(m,"Tlast"+n),0)+Math.max(g(m,"PmpBtm"),0)+Math.max(g(m,"MnSfP"),0)+Math.max(g(m,"Nseek"),0)*Math.max(g(m,"mxSeek"),0);
- const out={};for(const k of EN_PARTS)out[k]=0;
- out.Pump=e.pump_w*pump_s;
- out.CTD=(g(m,"PROup",1)?e.ctd_w*rise_s:0)+e.ctd_drift_j*nsam;
- out["Science board"]=e.sci_w*rise_s;
- for(const smp of sampling(m,n,o).slice(1))out[SENSORS[smp.s]]=e[SENS_J[smp.s]]*(smp.profile+smp.drift+(smp.air||0));
- out.GPS=e.gps_w*p.t_gps*60;out.Iridium=e.iri_w*p.t_tx*60;out.Sleep=e.sleep_w*p.total*60;
- return out;
-}
-function energy(m,opt,eopt,maxDives=100000){
- const o=Object.assign({},ASSUMPTIONS,opt||{}),e={};
- for(const k of ENERGY_ORDER)e[k]=ENERGY[k].default;Object.assign(e,eopt||{});
- const usable=Math.max(e.cells,0)*Math.max(e.cell_ah,0)*Math.max(e.cell_v,0)*3600*Math.max(Math.min(e.usable,100),0)/100;
- const per={},tot={},mins={};
- for(const n of[0,1,2]){per[n]=diveEnergy(m,n,o,e);tot[n]=EN_PARTS.reduce((a,k)=>a+per[n][k],0);mins[n]=divePlan(m,n,o).total;}
- const nd=g(m,"Ndives"),used_by={};for(const k of EN_PARTS)used_by[k]=0;
- const res={usable_j:usable,per_dive:per,per_dive_total:tot,dive_minutes:mins,battery_dives:0,battery_days:0,mission_dives:0,mission_days:0,mission_used_j:0,used_by,limited_by:"none"};
- let used=0,t=0,k=0;
- for(const n of diveSequence(m,maxDives)){
-  if(tot[n]<=0||used+tot[n]>usable)break;
-  used+=tot[n];t+=mins[n];k++;
-  if(k<=nd){res.mission_dives=k;res.mission_days=t/1440;res.mission_used_j=used;for(const p of EN_PARTS)used_by[p]+=per[n][p];}
- }
- res.battery_dives=k;res.battery_days=t/1440;
- if(k===0)res.limited_by="none";
- else if(k>=maxDives)res.limited_by=nd<=maxDives?"Ndives":"none";
- else res.limited_by=nd<k?"Ndives":"battery";
- if(res.limited_by==="Ndives")res.mission_dives=Math.min(nd,k);
- return res;
-}
 function series(d){
  const p=d.plan;let t=d.start;const pts=[[t,0,"descent"]];
  t+=p.t_fall;pts.push([t,p.park,"seek"]);t+=p.t_seek;pts.push([t,p.park,"drift"]);t+=p.t_drift;pts.push([t,p.park,"fall"]);
@@ -878,7 +798,7 @@ function commands(m0,m1){
  if(star.length)out.push("; set at the console (no Iridium command): "+star.map(n=>n+" "+m1.cpu[n]).join(", "));
  return out;
 }
-window.S2BGC={parse,check,chain,running,divePlan,sampling,simulate,commands,energy,CPU_TABLE,SCI_TABLE,ENERGY_TABLE,EXAMPLE,ASSUMPTIONS};
+window.S2BGC={parse,check,chain,running,divePlan,sampling,simulate,commands,CPU_TABLE,SCI_TABLE,EXAMPLE,ASSUMPTIONS};
 
 // ---------------------------------------------------------------------------
 // Page
@@ -1005,7 +925,6 @@ function render(){
  drawSeries(dv,days);
  drawTimeline(dv);
  drawSchem(o,runs);
- drawEnergy(o,runs);
  const cmds=commands(M0,M);
  $("cmds").value=cmds.length?cmds.join("\n"):"(no changes)";
  $("preview").value=listing();
@@ -1131,41 +1050,6 @@ $("copybtn").onclick=async()=>{try{await navigator.clipboard.writeText(listing()
 // ---- wiring
 document.addEventListener("input",ev=>{if(ev.target.dataset&&ev.target.dataset.k)onInput(ev);});
 for(const id of["days","t0","down","up","gps","tx","rated"])$(id).addEventListener("input",()=>render());
-// ---- energy budget
-let EOPT={};
-const EN_COL={"Pump":"var(--c4)","CTD":"var(--c0)","Science board":"#8d6e63","DOXY":"var(--c1)","pH":"var(--c2)","ECO":"var(--c3)","OCR":"#f9a825","NO3":"var(--c5)","GPS":"#90a4ae","Iridium":"var(--acc)","Sleep":"#b0bec5"};
-function buildEnergyTable(){
- let h='<thead><tr><th>Input</th><th>Value</th><th>Unit</th><th>Source</th></tr></thead><tbody>';
- for(const k of ENERGY_ORDER){const d=ENERGY[k],v=OWN(EOPT,k)?EOPT[k]:d.default,est=/^Estimate/.test(d.src);
-  h+='<tr><td>'+esc(d.label)+'</td><td><input type="number" step="any" min="0" data-e="'+k+'" value="'+v+'"'+(v!==d.default?' class="chg"':'')+' aria-label="'+esc(d.label)+'"></td><td>'+esc(d.unit)+'</td><td class="src'+(est?' est':'')+'">'+esc(d.src)+'</td></tr>';}
- $("entab").innerHTML=h+'</tbody>';
-}
-$("entab").addEventListener("input",ev=>{const el=ev.target;if(!el.dataset.e)return;const v=parseFloat(el.value);
- if(!isFinite(v)||v<0){el.classList.add("bad");return;}el.classList.remove("bad");EOPT[el.dataset.e]=v;el.classList.toggle("chg",v!==ENERGY[el.dataset.e].default);render();});
-$("enreset").onclick=()=>{EOPT={};buildEnergyTable();render();};
-function drawEnergy(o,runs){
- if(!$("entab").innerHTML)buildEnergyTable();
- const en=energy(M,o,EOPT),yr=d=>(d/365.25).toFixed(1);
- const est=ENERGY_ORDER.filter(k=>/^Estimate/.test(ENERGY[k].src)&&!OWN(EOPT,k)).length;
- $("encaveat").innerHTML=est?'<b style="color:var(--orange)">Rough guide:</b> '+est+' of the inputs below are estimates (orange), not measured values. Battery size comes from your 6 packs × 8 Tadiran D cells and the pump draw from the checkout limits; replace the estimates with measured energy figures to tighten the answer.':'All inputs have been set by you.';
- const f=[],fig=(b,t)=>f.push('<div class="fig"><b>'+b+'</b><span>'+t+'</span></div>');
- fig((en.usable_j/1e6).toFixed(2)+" MJ","usable battery energy");
- if(!runs.length){$("enfigs").innerHTML=f.join("");$("enbars").innerHTML='<p class="note">No dives, so nothing to budget.</p>';return;}
- fig(yr(en.battery_days)+" yr","battery lasts, about "+en.battery_dives+" dives");
- if(en.limited_by==="Ndives")fig(yr(en.mission_days)+" yr","mission ends first at Ndives "+g(M,"Ndives")+", with "+Math.round(100*(1-en.mission_used_j/en.usable_j))+" % of the battery left");
- else if(en.limited_by==="battery")fig(String(en.battery_dives),"dives before the battery runs out (Ndives is "+g(M,"Ndives")+")");
- $("enfigs").innerHTML=f.join("");
- let h='<div class="enleg">'+EN_PARTS.map(k=>'<span><i style="background:'+EN_COL[k]+'"></i>'+k+'</span>').join("")+'</div>';
- const maxT=Math.max(...runs.map(n=>en.per_dive_total[n]));
- for(const n of runs){
-  const pd=en.per_dive[n],tot=en.per_dive_total[n],w=100*tot/maxT;
-  const top=EN_PARTS.slice().sort((a,b)=>pd[b]-pd[a]).slice(0,3).filter(k=>pd[k]>0);
-  h+='<div class="enrow"><b>Sub-cycle '+n+' dive: '+(tot/1000).toFixed(1)+' kJ</b> <small>('+fmtMin(en.dive_minutes[n])+'; most to '+top.map(k=>k+' '+Math.round(100*pd[k]/tot)+' %').join(", ")+')</small><div class="enbar" style="width:'+Math.max(w,8)+'%">'+EN_PARTS.filter(k=>pd[k]>0).map(k=>'<span style="width:'+(100*pd[k]/tot)+'%;background:'+EN_COL[k]+'" title="'+k+': '+(pd[k]/1000).toFixed(2)+' kJ"></span>').join("")+'</div></div>';
- }
- const ub=en.used_by,ut=EN_PARTS.reduce((a,k)=>a+ub[k],0);
- if(ut>0)h+='<div class="enrow"><b>Whole mission ('+en.mission_dives+' dives): '+(ut/1e6).toFixed(2)+' MJ</b><div class="enbar">'+EN_PARTS.filter(k=>ub[k]>0).map(k=>'<span style="width:'+(100*ub[k]/ut)+'%;background:'+EN_COL[k]+'" title="'+k+': '+(ub[k]/1e6).toFixed(2)+' MJ ('+Math.round(100*ub[k]/ut)+' %)"></span>').join("")+'</div></div>';
- $("enbars").innerHTML=h;
-}
 $("q").addEventListener("input",buildParamTable);$("show").addEventListener("change",buildParamTable);
 $("resetall").onclick=()=>{M=clone(M0);buildTables();render();};
 $("ex").onclick=()=>load(EXAMPLE,"S2-BGC example (customer standard)");

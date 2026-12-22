@@ -236,26 +236,26 @@ ASSUMPTIONS = {
     "dense": 1000,       # tool threshold: warn above this many samples per profile per sensor
 }
 
-# Energy budget inputs: key|label|default|unit|source.  Only the battery and the
-# pump draw come from the user or the documents; the rest are estimates to be
-# replaced with measured values.  Same block in the page.
+# BETA energy budget inputs: key|label|default|unit|source.  Only the battery
+# size (6 Tadiran packs x 8 D cells) is real; every energy cost is a placeholder,
+# not a measured value.  Same block in s2bgc_mission_sim_beta.html.
 ENERGY_TABLE = """
 cells|Battery cells|48|cells|You: 6 Tadiran packs x 8 lithium D cells
 cell_ah|Capacity per cell|19|Ah|Tadiran lithium D-cell datasheet (TL-5930 class); check your cell model
 cell_v|Cell voltage|3.6|V|Tadiran lithium thionyl chloride, nominal
-usable|Usable fraction|80|%|Estimate: allowance for cold, passivation and pump surges
-pump_w|Pump power|7|W|Checkout limits: 14 V x 0.5 A at the surface (more at depth)
-ctd_w|CTD while profiling|0.4|W|Estimate
-sci_w|Science board while profiling|0.1|W|Estimate
-ctd_drift_j|CTD drift sample|2|J|Estimate
-doxy_j|DOXY sample|0.3|J|Estimate
-ph_j|pH sample|0.2|J|Estimate
-eco_j|ECO sample|0.5|J|Estimate
-ocr_j|OCR sample|0.2|J|Estimate
-no3_j|NO3 (SUNA) sample|15|J|Estimate
-gps_w|GPS while on|0.5|W|Estimate
-iri_w|Iridium while on|1.5|W|Estimate
-sleep_w|Sleep (CPU and boards)|0.005|W|Estimate
+usable|Usable fraction|80|%|Placeholder: allowance for cold, passivation and pump surges
+pump_w|Pump power|7|W|Placeholder: checkout pass limits 14 V x 0.5 A, not a measured draw
+ctd_w|CTD while profiling|0.4|W|Placeholder, not measured
+sci_w|Science board while profiling|0.1|W|Placeholder, not measured
+ctd_drift_j|CTD drift sample|2|J|Placeholder, not measured
+doxy_j|DOXY sample|0.3|J|Placeholder, not measured
+ph_j|pH sample|0.2|J|Placeholder, not measured
+eco_j|ECO sample|0.5|J|Placeholder, not measured
+ocr_j|OCR sample|0.2|J|Placeholder, not measured
+no3_j|NO3 (SUNA) sample|15|J|Placeholder, not measured
+gps_w|GPS while on|0.5|W|Placeholder, not measured
+iri_w|Iridium while on|1.5|W|Placeholder, not measured
+sleep_w|Sleep (CPU and boards)|0.005|W|Placeholder, not measured
 """
 ENERGY_ORDER = [r[0] for r in _table(ENERGY_TABLE)]
 ENERGY = {r[0]: {"label": r[1], "default": float(r[2]), "unit": r[3], "src": r[4]} for r in _table(ENERGY_TABLE)}
@@ -1065,17 +1065,19 @@ def report(m, days, opt, show_params, eopt=None):
                 regs = ", ".join("%d-%d/%d" % (r["zmin"], r["zmax"], r["dz"]) for r in smp["regions"])
                 w("  %-5s %s profile %4d, drift %3d%s  [%s]" % (smp["name"], "on " if smp["on"] else "OFF", smp["profile"],
                                                              smp["drift"], (", in-air %d" % smp["air"]) if smp.get("air") else "", regs))
-    en = energy(m, o, eopt)
-    if running(m):
+    en = energy(m, o, eopt) if eopt is not None else None
+    if en and running(m):
         w("")
-        w("Energy budget (estimate; see the README for which inputs are measured):")
+        w("ENERGY BUDGET (BETA) - PLACEHOLDER VALUES, NOT REAL MEASUREMENTS")
+        w("  Only the battery size is real. Every energy cost (pump, CTD, sensors, GPS,")
+        w("  Iridium, sleep) is a made-up placeholder, so this lifetime is NOT a real estimate.")
         w("  usable battery %.2f MJ" % (en["usable_j"] / 1e6))
         for n in running(m):
             pd = en["per_dive"][n]
             top = sorted(pd.items(), key=lambda x: -x[1])[:3]
             w("  sub-cycle %d dive: %.1f kJ (%s)" % (n, en["per_dive_total"][n] / 1000.0,
               ", ".join("%s %.1f" % (k, v / 1000.0) for k, v in top)))
-        w("  battery lasts about %d dives, %.1f years" % (en["battery_dives"], en["battery_days"] / 365.25))
+        w("  battery lasts about %d dives, %.1f years (with placeholder values)" % (en["battery_dives"], en["battery_days"] / 365.25))
         if en["limited_by"] == "Ndives":
             w("  the mission ends first, at Ndives %d (%.1f years), with %.0f %% of the battery left"
               % (g(m, "Ndives"), en["mission_days"] / 365.25, 100 * (1 - en["mission_used_j"] / en["usable_j"]) if en["usable_j"] else 0))
@@ -1141,8 +1143,10 @@ def main(argv=None):
     ap.add_argument("--tx", type=float, default=ASSUMPTIONS["tx"], help="Iridium, minutes")
     ap.add_argument("--params", action="store_true", help="list every parameter with its meaning")
     ap.add_argument("--json", action="store_true", help="print the findings as JSON")
+    ap.add_argument("--energy-budget", action="store_true",
+                    help="BETA: also print an energy budget. Its energy costs are placeholders, not real values")
     ap.add_argument("--energy", action="append", metavar="KEY=VALUE",
-                    help="energy budget input, e.g. no3_j=12 (keys: %s)" % ", ".join(ENERGY_ORDER))
+                    help="BETA energy budget input (implies --energy-budget), e.g. no3_j=12 (keys: %s)" % ", ".join(ENERGY_ORDER))
     a = ap.parse_args(argv)
     if a.write_example:
         with open(a.write_example, "w", encoding="utf-8") as fh:
@@ -1158,7 +1162,7 @@ def main(argv=None):
         ap.error("give a FILE or --example")
     m = apply_sets(parse(text), a.set)
     opt = {"rated": a.rated, "down": a.down, "up": a.up, "gps": a.gps, "tx": a.tx}
-    eopt = {}
+    eopt = {} if (a.energy_budget or a.energy) else None
     for kv in a.energy or []:
         k, _, v = kv.partition("=")
         if k not in ENERGY:
