@@ -19,7 +19,9 @@ With --logs GLOB it also runs the latest log of each float folder matching GLOB
 reported, but the report names the log files, so don't commit a report made
 with --logs.
 
-Outputs: ../s2bgc_pressure_test_report.html and s2bgc_pressure_test_results.json (gitignored)
+Outputs: ../failed_mission_Test.pdf (printed with headless Edge from
+python/failed_mission_Test.html) and s2bgc_pressure_test_results.json; the
+HTML and JSON are gitignored.
 """
 import argparse
 import glob
@@ -28,12 +30,15 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))   # python/
 ROOT = os.path.dirname(HERE)                         # repo top: the page and the report
+REPORT_HTML = os.path.join(HERE, "failed_mission_Test.html")   # gitignored; printed to the PDF
+REPORT_PDF = os.path.join(ROOT, "failed_mission_Test.pdf")
 _spec = importlib.util.spec_from_file_location("s2bgc_sim", os.path.join(HERE, "s2bgc_mission_sim.py"))
 sim = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sim)
@@ -151,6 +156,55 @@ CASES = [
     ("combo", "Emulator on, watchdog off, Rise2 100 and Zpro2 2200 together",
      with_lines(sci("aEmuStat", 1), "WD_EN 0", "Rise2 100", "Zpro2 2200"),
      [("EMU_ON", "alarm"), ("WD_OFF", "alarm"), ("RISE_SHORT", "alarm"), ("DEPTH_RATED", "alarm")], [], False),
+]
+
+
+# Mistakes someone new to the S2-BGC mission is likely to make.
+NOVICE = [
+    ("nv_rise_hours", "Rise2 5, typed in hours instead of minutes", with_lines("Rise2 5"), [("RISE_SHORT", "alarm")], [], False),
+    ("nv_fall_hours", "Fall2 5, typed in hours instead of minutes", with_lines("Fall2 5"), [("FALL_SHORT", "warn")], [], True),
+    ("nv_pwait_hours", "Pwait2 2, typed in hours instead of minutes", with_lines("Pwait2 2"), [("PWAIT_SHORT", "warn")], [], True),
+    ("nv_iri_minutes", "IRIsec 10, typed in minutes instead of seconds", with_lines("IRIsec 10"), [("IRI_SHORT", "warn")], [], True),
+    ("nv_gps_minutes", "GPSsec 10, typed in minutes instead of seconds", with_lines("GPSsec 10"), [("GPS_SHORT", "warn")], [], True),
+    ("nv_pmpbtm_minutes", "PmpBtm 2, typed in minutes instead of seconds", with_lines("PmpBtm 2"), [("PMPBTM_LOW", "warn")], [], True),
+    ("nv_mnsfp_minutes", "MnSfP 4, typed in minutes instead of seconds", with_lines("MnSfP 4"), [("SURF_PUMP_LOW", "warn")], [], True),
+    ("nv_sammn_seconds", "SAMmn2 3600, typed in seconds instead of minutes, Nsam2 30", with_lines("SAMmn2 3600", "Nsam2 30"), [("CYCLE_LONG", "warn")], [], True),
+    ("nv_nsam_huge", "Nsam2 1000 drift samples (41 days at park)", with_lines("Nsam2 1000"), [("CYCLE_LONG", "warn"), ("DRIFT_STORE", "note")], [], True),
+    ("nv_maxhrs_days", "MaxHrs 2, thinking it is days", with_lines("MaxHrs 2"), [("MAXHRS_SHORT", "warn")], [], True),
+    ("nv_zpro_extra0", "Zpro2 15000, an extra zero", with_lines("Zpro2 15000"), [("DEPTH_RATED", "alarm")], [], False),
+    ("nv_zpro_feet", "Zpro2 6560, typed in feet", with_lines("Zpro2 6560"), [("DEPTH_RATED", "alarm")], [], False),
+    ("nv_zpro_neg", "Zpro2 -1500, depth typed as negative", with_lines("Zpro2 -1500"), [("NEG_VALUE", "warn"), ("ZPRO_LT_ZTAR", "warn")], [], True),
+    ("nv_tlast_neg", "Tlast2 -5", with_lines("Tlast2 -5"), [("NEG_VALUE", "warn")], [], True),
+    ("nv_cyc_neg", "Cyc2 -1, thinking it means forever", with_lines("Cyc2 -1"), [("NEG_VALUE", "warn"), ("SUBCYC_UNUSED", "note")], [], True),
+    ("nv_ndives_neg", "Ndives -1, thinking it means no limit", with_lines("Ndives -1"), [("NO_DIVES", "alarm")], [], False),
+    ("nv_cyc_zero", "Cyc2 0, thinking it means forever", with_lines("Cyc2 0"), [("SUBCYC_UNUSED", "note")], [], True),
+    ("nv_ndives_small", "Ndives 3", with_lines("Ndives 3"), [("NDIVES_LOW", "warn")], [], True),
+    ("nv_deeper_only", "Zpro2 2000 changed without touching Pwait2 or Rise2", with_lines("Zpro2 2000"), [("PWAIT_SHORT", "warn")], [], True),
+    ("nv_deeper_pwait", "Zpro2 2000 and Pwait2 200, Rise2 left at 320", with_lines("Zpro2 2000", "Pwait2 200"), [("RISE_SHORT", "alarm")], [], False),
+    ("nv_park_deeper", "Ztar2 and Zpro2 2000, Fall2 and Rise2 left alone", with_lines("Ztar2 2000", "Zpro2 2000"), [("FALL_SHORT", "warn"), ("RISE_SHORT", "alarm")], [], False),
+    ("nv_zpro0_2000", "Zpro0 2000 in the first sub-cycle, nothing else changed", with_lines("Zpro0 2000"), [("PWAIT_SHORT", "warn")], [], True),
+    ("nv_swap_tar_pro", "Z2 999 1500 1000 475: Ztar and Zpro swapped", with_lines("Z2 999 1500 1000 475"), [("ZPRO_LT_ZTAR", "warn")], [], True),
+    ("nv_z2_order", "Z2 1000 1500 999 475: values in the wrong order", with_lines("Z2 1000 1500 999 475"), [("ZPRO_LT_ZTAR", "warn")], [], True),
+    ("nv_t2_order", "T2 320 300 100: Fall and Rise swapped", with_lines("T2 320 300 100"), [("RISE_TIGHT", "warn")], [], True),
+    ("nv_cmd_lower", "z2 999 1000 2500 475: command in lower case", with_lines("z2 999 1000 2500 475"), [("CMD_CASE", "warn")], ["DEPTH_RATED"], True),
+    ("nv_name_lower", "zpro2 2500: name in lower case", with_lines("zpro2 2500"), [("UNKNOWN_NAME", "warn")], ["DEPTH_RATED"], True),
+    ("nv_name_nodigit", "Zpro 2500: sub-cycle digit left off", with_lines("Zpro 2500"), [("UNKNOWN_NAME", "warn")], [], True),
+    ("nv_name_sub3", "Ztar3 500: there is no sub-cycle 3", with_lines("Ztar3 500"), [("UNKNOWN_NAME", "warn")], [], True),
+    ("nv_equals", "Zpro2 = 2500, written with an equals sign (read correctly)", with_lines("Zpro2 = 2500"), [("DEPTH_RATED", "alarm")], [], False),
+    ("nv_tabs_crlf", "Zpro2<tab>2500 with Windows line endings (read correctly)", BASE.replace("\n", "\r\n") + "Zpro2\t2500\r\n", [("DEPTH_RATED", "alarm")], [], False),
+    ("nv_hex", "RUDopt 0x10, typed as hex", with_lines("RUDopt 0x10"), [("PARSE_BADNUM", "warn")], [], True),
+    ("nv_decimal", "Zpro2 1500.5, a decimal", with_lines("Zpro2 1500.5"), [("PARSE_BADNUM", "warn")], [], True),
+    ("nv_comma", "Ndives 1,000, with a thousands comma", with_lines("Ndives 1,000"), [("PARSE_BADNUM", "warn")], [], True),
+    ("nv_dbargo_deep", "dBarGo 2500", with_lines("dBarGo 2500"), [("START_DEEP", "warn")], [], True),
+    ("nv_dbargo_neg", "dBarGo -5", with_lines("dBarGo -5"), [("START_DECK", "warn"), ("NEG_VALUE", "warn")], [], True),
+    ("nv_ice_sign", "Ice_Tc 165, the minus sign left off, with ice checks on", with_lines("Ice_Mn 4095", "Ice_Tc 165"), [("ICE_SIGN", "warn")], [], True),
+    ("nv_nsam_zero", "Nsam2 0, thinking it means sample all the time", with_lines("Nsam2 0"), [("DRIFT_NONE", "note")], [], True),
+    ("nv_emu_left_on", "Lab test left in: aEmuStat 192 and sEmuZmax 100", with_lines(sci("aEmuStat", 192), sci("sEmuZmax", 100)), [("EMU_ON", "alarm")], [], False),
+    ("nv_debug_left_on", "aDebPrint 432 left on after a lab test", with_lines(sci("aDebPrint", 432)), [("DEBUG_ON", "warn")], [], True),
+    ("nv_dz1", "NO3 sampled every 1 dbar from 0 to 2000", with_lines(*['S5 0:    0 2000    1    0', 'S5 1:   -1   -1   -1    0', 'S5 2:   -1   -1   -1    0', 'S5 3:   -1   -1   -1    0', 'S5 4:   -1   -1   -1    0']), [("SCHED_DENSE", "warn")], [], True),
+    ("nv_ph_off", "pH turned off on purpose (S2 EnSen 0): allowed, nothing raised", with_lines("S2:    0  100    1    0   10"), [], [], True),
+    ("nv_all_off", "Every BGC sensor turned off by mistake", with_lines(*["S%d:    0  100    1    0    6" % s for s in range(1, 6)]), [("SCHED_NONE", "warn")], [], True),
+    ("nv_drift_all", "EnDrift 100 on all sensors with Nsam2 115", with_lines("Nsam2 115", *["S%d:    1  100    1    0    6" % s for s in range(1, 6)]), [("DRIFT_STORE", "note")], [], True),
 ]
 
 
@@ -304,8 +358,11 @@ def write_report(cases, py, js, tables_ok, logs):
         return " ".join('<span class="c %s">%s</span>' % (lv, html.escape(i)) for i, lv in found)
 
     tr = []
+    heads = {CASES[0][0]: "Settings that could lose the float", NOVICE[0][0]: "Mistakes by someone new to the mission"}
     for c, pf, jf, ok, same, miss, unexp in rows:
         name, what, text, expect, absent, no_alarm = c
+        if name in heads or (name.startswith("log_") and "Real float logs" not in "".join(tr)):
+            tr.append('<tr class="sec"><th colspan="5">%s</th></tr>' % (heads.get(name) or "Real float logs"))
         exp = " ".join('<span class="c %s">%s</span>' % (lv, i) for i, lv in expect) or ""
         if absent:
             exp += " " + " ".join('<span class="c no">not %s</span>' % a for a in absent)
@@ -325,7 +382,7 @@ def write_report(cases, py, js, tables_ok, logs):
                      "PASS" if ok else "FAIL", html.escape(note)))
     n_al = sum(1 for c in cases if any(lv == "alarm" for _, lv in c[3]))
     doc = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S2-BGC mission checker pressure test</title><style>
+<title>S2-BGC failed mission test</title><style>
 :root{color-scheme:light dark;--bg:#f4f6fa;--card:#fff;--ink:#14213d;--mute:#56637a;--line:#dbe2ec;--panel:#edf1f7;--navy:#0b1f4b;--red:#c62828;--orange:#b45309;--green:#2e7d32}
 @media(prefers-color-scheme:dark){:root{--bg:#070f26;--card:#0d1934;--ink:#e6ecf7;--mute:#9aa8c3;--line:#22335c;--panel:#142347;--red:#ff6b6b;--orange:#ffb74d;--green:#66bb6a}}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
@@ -340,7 +397,12 @@ thead th{color:var(--mute);font-size:13px}small{color:var(--mute)}
 .c.alarm{background:#b71c1c;color:#fff}.c.warn{color:var(--orange);font-weight:700}.c.note{color:var(--mute)}.c.no{text-decoration:line-through;color:var(--mute)}.c.ok{color:var(--green)}
 .mute{color:var(--mute)}td.res{font-weight:700;white-space:nowrap}tr.pass td.res{color:var(--green)}tr.fail td.res{color:var(--red)}tr.fail{background:rgba(198,40,40,.08)}
 td.res small{display:block;font-weight:400;white-space:normal;max-width:18em}
-</style></head><body><header><div class="wrap"><h1>S2-BGC mission checker pressure test</h1>
+tr.sec th{background:var(--panel);color:var(--ink);font-size:15px;padding-top:10px}
+@page{size:A4 landscape;margin:10mm}
+@media print{body{font-size:11px;background:#fff}header{padding:14px 0 12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}header h1{font-size:24px}
+ .figs{grid-template-columns:repeat(5,1fr);margin:10px 0}.fig{padding:6px 10px}.fig b{font-size:18px}section{border:0;padding:0;overflow:visible}
+ table{font-size:10.5px}th,td{padding:3px 5px}tr{break-inside:avoid}.c{font-size:9.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}tr.sec th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body><header><div class="wrap"><h1>S2-BGC failed mission test</h1>
 <p>Every mission below was run through the Python checker (s2bgc_mission_sim.py) and the page's own checker (s2bgc_mission_sim.html). Generated %s.</p></div></header>
 <main class="wrap"><div class="figs">
 <div class="fig"><b>%d / %d</b><span>cases passed</span></div>
@@ -354,9 +416,36 @@ td.res small{display:block;font-weight:400;white-space:normal;max-width:18em}
 </tbody></table></section></main></body></html>""" % (
         data["generated"], n_ok, len(cases), n_al, "yes" if js else "no",
         "yes" if tables_ok else ("no" if js else "not checked"), len(logs), "\n".join(tr))
-    with open(os.path.join(ROOT, "s2bgc_pressure_test_report.html"), "w", encoding="utf-8") as fh:
+    with open(REPORT_HTML, "w", encoding="utf-8") as fh:
         fh.write(doc)
     return n_ok
+
+
+EDGE = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]
+
+
+def to_pdf(src, dst):
+    """Print the HTML report to PDF with headless Edge. Returns True on success."""
+    edge = next((e for e in EDGE if os.path.exists(e)), None)
+    if not edge:
+        print("Edge not found: open %s and print it to PDF as %s" % (src, dst))
+        return False
+    if os.path.exists(dst):
+        os.remove(dst)
+    url = "file:///" + os.path.abspath(src).replace("\\", "/")
+    subprocess.run([edge, "--headless", "--disable-gpu", "--no-pdf-header-footer",
+                    "--print-to-pdf=" + os.path.abspath(dst), url],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+    # Edge can return before the file is written: wait until its size settles.
+    last = -1
+    for _ in range(60):
+        size = os.path.getsize(dst) if os.path.exists(dst) else -1
+        if size > 0 and size == last:
+            return True
+        last = size
+        time.sleep(1)
+    return False
 
 
 def main():
@@ -364,10 +453,11 @@ def main():
     ap.add_argument("--python-only", action="store_true")
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--wait", type=int, default=300)
+    ap.add_argument("--no-pdf", action="store_true", help="write only python/failed_mission_Test.html")
     ap.add_argument("--logs", metavar="GLOB", help="also check real float logs, e.g. \"X:\\Floats\\*\\checkout\\*.log\" (latest per float folder)")
     a = ap.parse_args()
     logs = real_logs(a.logs) if a.logs else []
-    cases = list(CASES) + [(n, w, t, [], [], False) for n, w, t in logs]
+    cases = list(CASES) + list(NOVICE) + [(n, w, t, [], [], False) for n, w, t in logs]
     py = run_python(cases)
     js = None if a.python_only else serve_and_wait(cases, a.port, a.wait)
     tables_ok = None
@@ -375,8 +465,10 @@ def main():
         t = js["tables"]
         tables_ok = (t["CPU_TABLE"] == sim.CPU_TABLE and t["SCI_TABLE"] == sim.SCI_TABLE and t["EXAMPLE"] == sim.EXAMPLE)
     n_ok = write_report(cases, py, js, tables_ok, logs)
-    print("%d / %d cases passed (page %s, tables identical: %s). Report: s2bgc_pressure_test_report.html"
-          % (n_ok, len(cases), "ran" if js else "not run", tables_ok))
+    pdf = (not a.no_pdf) and to_pdf(REPORT_HTML, REPORT_PDF)
+    print("%d / %d cases passed (page %s, tables identical: %s). Report: %s"
+          % (n_ok, len(cases), "ran" if js else "not run", tables_ok,
+             "failed_mission_Test.pdf" if pdf else "python/failed_mission_Test.html"))
     for c in cases:
         ok = judge(c, py[c[0]])[0] if not c[0].startswith("log_") else True
         if not ok:

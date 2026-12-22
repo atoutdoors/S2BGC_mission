@@ -32,7 +32,7 @@ Load any mix of the following in one text file. A full console log works. Where 
 | `PRM> d` science EEPROM (wrapped lines are fine) | `\| aEmuStat    =     0 \|` |
 | Science command | `4S 2E sDOairN 30` |
 
-Each Iridium command must have exactly as many values as its group has in the parameter sheet. For example, `Z2` needs Cyc2, Ztar2, Zpro2 and Tlast2. A command with the wrong count is ignored and raises a `CMD_ARGS` warning. Lines starting with `;` are comments.
+Each Iridium command must have exactly as many values as its group has in the parameter sheet. For example, `Z2` needs Cyc2, Ztar2, Zpro2 and Tlast2. A command with the wrong count is ignored and raises a `CMD_ARGS` warning. Lines starting with `;` are comments. A single setting can also be written `Zpro2 1500`, `Zpro2 = 1500` or `Zpro2: 1500`, with spaces or tabs.
 
 Two values are stored unsigned in the listing and are read back as signed: `Ice_Tc` 65371 becomes -165, and `DiveNo` 65535 becomes -1.
 
@@ -106,6 +106,17 @@ Sample counts in the sampling scheme are estimates:
 | `MAXHRS_ZERO` | MaxHrs ≤ 0. |
 | `ICE_RANGE` | Ice checks are on but Ice_Ps is deeper than Ice_Pd. |
 | `DRIFT_NEG` | SAMmn or Nsam is negative. |
+| `NEG_VALUE` | A setting that only makes sense as 0 or more is negative, for example a depth, a timeout or a pump time. |
+| `IRI_SHORT` | IRIsec is under 120 s. It is in seconds, so 10 was probably meant as minutes. |
+| `GPS_SHORT` | GPSsec is under 60 s. |
+| `PMPBTM_LOW` | PmpBtm is under 30 s (the standard is 135). |
+| `SURF_PUMP_LOW` | MnSfP is under 60 s (the standard is 220). |
+| `MAXHRS_SHORT` | MaxHrs is under 24 h, so the mission could start by itself before deployment. |
+| `START_DEEP` | dBarGo is deeper than the rated depth, so the start trigger can never fire. |
+| `NDIVES_LOW` | Ndives is under 10. |
+| `ICE_SIGN` | Ice checks are on and Ice_Tc is positive. It is degC × 100 and normally negative (-165). |
+| `CYCLE_LONG` | One dive takes more than 30 days, usually because SAMmn was entered in seconds. |
+| `SCHED_DENSE` | A sensor takes more than 1000 samples per profile. |
 | `SCHED_RANGE` | A schedule value is outside the sheet's limits: EnSen 0–1, EnDrift/DecDrift 0–100, DataT/PackT 0–15, zmin/zmax/dz -1 to 2100. |
 | `SCHED_ORDER` | A schedule region is in use but takes no samples (zmin ≥ zmax, or dz ≤ 0). |
 | `SCHED_OVERLAP` | Two regions of one sensor overlap. |
@@ -113,6 +124,9 @@ Sample counts in the sampling scheme are estimates:
 | `CMD_ARGS` | A command line has the wrong number of values. It is ignored. |
 | `MISSING` | Mission parameters are missing; they are treated as 0. |
 | `PARSE` | A science command names an unknown parameter. |
+| `PARSE_BADNUM` | A known parameter has a value that isn't a whole number, such as `0x10`, `1500.5` or `1,000`. It is ignored. |
+| `UNKNOWN_NAME` | A name looks like a typo of a real parameter: wrong capitals (`zpro2`) or a missing or wrong sub-cycle digit (`Zpro`, `Ztar3`). It is ignored. Other unknown names are skipped quietly, because console logs are full of them. |
+| `CMD_CASE` | An Iridium command in the wrong case, such as `z2 …`. Command names are case-sensitive. It is ignored. |
 
 ### Notes
 
@@ -122,6 +136,7 @@ Sample counts in the sampling scheme are estimates:
 | `DOAIR_CAP` | In-air O2 sampling is longer than the firmware's 20-minute cap. |
 | `DRIFT_STORE` | More than about 24 drift samples for a BGC sensor. The manual says (512-16)/4/5 = 24 drift scans fit in the store. |
 | `SCHED_SHORT` | A sensor's regions stop above the profile start. |
+| `DRIFT_NONE` | Nsam is 0, so there is no drift and no time at park. |
 | `DIVENO` | DiveNo ≠ -1, the customer standard before deployment. |
 | `PHASE` | Phase ≠ 0. Its meaning isn't documented. |
 | `NO_SCI` | No science EEPROM dump in the file. |
@@ -180,7 +195,7 @@ python python\s2bgc_pressure_test.py --python-only
 python python\s2bgc_pressure_test.py --logs "path\to\Floats\*\checkout\*.log"
 ```
 
-The test runs 75 made-up missions through both checkers. With `--logs` it also runs the latest log of each float folder; the report then names those log files, so don't commit a report made with `--logs`.
+The test runs 119 made-up missions through both checkers: 75 settings that could lose the float, and 44 mistakes someone new to the mission is likely to make. Those include units mixed up (hours for minutes, minutes for seconds, feet for dbar), extra zeros, negative depths, swapped or out-of-order command values, commands or names in the wrong case, hex, decimals or commas, the ice threshold without its minus sign, and lab settings left on. With `--logs` it also runs the latest log of each float folder; the report then names those log files, so don't commit a report made with `--logs`.
 
 A case passes when each checker:
 
@@ -190,7 +205,7 @@ A case passes when each checker:
 
 The page and Python must also agree exactly, and the parameter tables in the two files must be identical.
 
-Results go to `s2bgc_pressure_test_report.html` (top level) and `python/s2bgc_pressure_test_results.json` (not committed).
+The report is `failed_mission_Test.pdf` at the top level. The script writes `python/failed_mission_Test.html` and prints it to PDF with headless Microsoft Edge; use `--no-pdf` to skip that step. Neither the HTML nor `python/s2bgc_pressure_test_results.json` is committed.
 
 ## Keeping the two copies in step
 

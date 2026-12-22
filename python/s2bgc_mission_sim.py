@@ -217,7 +217,11 @@ RUDOPT = {0: "primary, then 1 SBD", 1: "primary only", 2: "backup only",
           3: "primary, then backup", 4: "backup, then primary",
           5: "backup, then 1 SBD", 16: "SBD only (0x10)",
           17: "primary, then all SBD (0x11)", 18: "backup, then all SBD (0x12)"}
-SIGNED16 = {"Ice_Tc", "DiveNo"}   # stored unsigned in the listing (65371 = -165)
+SIGNED16 = {"Ice_Tc", "DiveNo"}
+# Settings that make no sense below 0 (SAMmn/Nsam have their own check).
+NONNEG = ["PchSec", "MaxHrs", "dBarGo", "Z1Pump", "pHBatN"] + [
+    n for n in CPU_ORDER if CPU[n]["cmd"] not in ("*", "GP", "GS", "GT", "D0", "D1", "D2")
+    and n not in ("Ice_Tc", "SrfLon", "SrfLat")]   # stored unsigned in the listing (65371 = -165)
 
 ASSUMPTIONS = {
     "rated": 2000,       # dbar. Confirmed by the float group (Dec 2026)
@@ -228,6 +232,8 @@ ASSUMPTIONS = {
     "drift_store": 24,   # manual: (512-16)/4 = 124 datum / 5 = 24 drift scans max
     "doair_cap_s": 1200, # manual: in-air sampling hard-coded 20 minute limit
     "margin": 1.25,      # warn when a timeout leaves less than 25 % spare
+    "long_days": 30,     # tool threshold: warn when one dive takes longer
+    "dense": 1000,       # tool threshold: warn above this many samples per profile per sensor
 }
 
 EXAMPLE = """; S2-BGC example mission: Customer_S2-BGC-updates standard values,
@@ -401,7 +407,9 @@ S5:  1000 10000
 # Parsing
 # ---------------------------------------------------------------------------
 RE_CELL = re.compile(r"([A-Za-z][A-Za-z0-9_]*)\s*=\s*(-?\d+)")
-RE_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)\s+(-?\d+)\s*$")
+RE_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)(?:\s*[=:]\s*|\s+)(-?\d+)\s*$")
+RE_BADVAL = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)(?:\s*[=:]\s*|\s+)(\S+)\s*$")
+RE_CMDI = re.compile(r"^\s*(B|C|D[0-2]|E|GP|GS|GT|H|I|J|L|N|S|T[0-2]|U|V|W|X|Z[0-2])((?:\s+-?\d+)+)\s*$", re.I)
 RE_SENS = re.compile(r"^\s*S([0-5]):\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$")
 RE_REG = re.compile(r"^\s*S([0-5])\s+([0-4]):\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$")
 RE_VAR = re.compile(r"^\s*S([0-5]):\s+(-?\d+)\s+(-?\d+)\s*$")
@@ -439,7 +447,7 @@ def parse(text):
             if mm.group(1) in SCI:
                 m["sci"][mm.group(1)] = int(mm.group(2))
             else:
-                m["issues"].append(("warn", "Unknown science parameter in '%s'" % s))
+                m["issues"].append(("PARSE", "Unknown science parameter in '%s': ignored" % s))
             continue
         mm = RE_REG.match(s)
         if mm:
@@ -468,6 +476,11 @@ def parse(text):
                 for n, v in zip(names, vals):
                     m["cpu"][n] = v
             continue
+        mm = RE_CMDI.match(s)
+        if mm:
+            m["issues"].append(("CMD_CASE", "Command '%s' isn't recognised: command names are case-sensitive (did you mean %s?). Ignored."
+                                % (s, mm.group(1).upper())))
+            continue
         if "|" in s and "=" in s:
             for mm in RE_CELL.finditer(s):
                 n, v = mm.group(1), int(mm.group(2))
@@ -485,7 +498,27 @@ def parse(text):
                 m["sci"][n] = v
             elif n.startswith("BT"):
                 m["bt"][n] = v
+            elif hint(n):
+                # only names that look like a typo of a real parameter: console
+                # logs hold many other "name value" lines (sensor settings etc.)
+                m["issues"].append(("UNKNOWN_NAME", "'%s': %s isn't an S2-BGC parameter%s. Ignored."
+                                    % (s, n, hint(n))))
+            continue
+        mm = RE_BADVAL.match(s)
+        if mm and (mm.group(1) in CPU or mm.group(1) in SCI):
+            m["issues"].append(("PARSE_BADNUM", "'%s': %s needs a whole number (no decimals, commas or hex). Ignored."
+                                % (s, mm.group(1))))
     return m
+
+
+def hint(n):
+    for k in CPU_ORDER + SCI_ORDER:
+        if k.lower() == n.lower():
+            return " (names are case-sensitive: did you mean %s?)" % k
+    for k in CPU_ORDER + SCI_ORDER:
+        if k.rstrip("012").lower() == n.rstrip("0123456789").lower() and k != k.rstrip("012"):
+            return " (did you mean %s0, %s1 or %s2, one per sub-cycle?)" % ((k.rstrip("012"),) * 3)
+    return ""
 
 
 def apply_sets(m, sets):
@@ -641,8 +674,8 @@ def check(m, opt=None):
     def add(i, lv, msg):
         f.append({"id": i, "level": lv, "msg": msg})
 
-    for lv, msg in m.get("issues", []):
-        add("CMD_ARGS" if lv == "CMD_ARGS" else "PARSE", "warn", msg)
+    for i, msg in m.get("issues", []):
+        add(i, "warn", msg)
 
     cpu, sci = m["cpu"], m["sci"]
     if not cpu:
@@ -691,8 +724,21 @@ def check(m, opt=None):
         add("RUDOPT_BAD", "alarm", "RUDopt %d isn't one of the documented options (0-5, 0x10, 0x11, 0x12): the float may never send its data." % ru)
     if g(m, "IRIsec") <= 0:
         add("IRI_ZERO", "alarm", "IRIsec is %d: the float gets no time to send data over Iridium." % g(m, "IRIsec"))
+    elif g(m, "IRIsec") < 120:
+        add("IRI_SHORT", "warn", "IRIsec is %d s (it is in seconds; the standard is 600): likely too short to send a profile." % g(m, "IRIsec"))
     if g(m, "GPSsec") <= 0:
         add("GPS_ZERO", "warn", "GPSsec is %d: no time for a GPS fix, so profiles have no position." % g(m, "GPSsec"))
+    elif g(m, "GPSsec") < 60:
+        add("GPS_SHORT", "warn", "GPSsec is %d s (it is in seconds; the standard is 600): likely too short for a GPS fix." % g(m, "GPSsec"))
+    if 0 < g(m, "PmpBtm") < 30:
+        add("PMPBTM_LOW", "warn", "PmpBtm is %d s (it is in seconds; the standard is 135): the float may be slow to leave the bottom." % g(m, "PmpBtm"))
+    if "MnSfP" in cpu and 0 < g(m, "MnSfP") < 60:
+        add("SURF_PUMP_LOW", "warn", "MnSfP is %d s (it is in seconds; the standard is 220): the antenna may not rise clear of the water." % g(m, "MnSfP"))
+    neg = [n for n in NONNEG if n in cpu and cpu[n] < 0]
+    if neg:
+        add("NEG_VALUE", "warn", "Negative values where only 0 or more makes sense: " + ", ".join("%s %d" % (n, cpu[n]) for n in neg))
+    if 0 < nd < 10:
+        add("NDIVES_LOW", "warn", "Ndives is %d: the float stops diving after %d dive%s." % (nd, nd, "" if nd == 1 else "s"))
 
     # pumping
     if g(m, "MxHiP") <= 0:
@@ -720,6 +766,13 @@ def check(m, opt=None):
         add("START_DECK", "warn", "dBarGo is %d: the mission can start on deck before deployment." % g(m, "dBarGo"))
     if "MaxHrs" in cpu and g(m, "MaxHrs") <= 0:
         add("MAXHRS_ZERO", "warn", "MaxHrs is %d: the mission starts by itself at once." % g(m, "MaxHrs"))
+    elif "MaxHrs" in cpu and g(m, "MaxHrs") < 24:
+        add("MAXHRS_SHORT", "warn", "MaxHrs is %d h (the standard is 4320): the mission starts by itself after %d h, maybe before deployment." % (g(m, "MaxHrs"), g(m, "MaxHrs")))
+    if "dBarGo" in cpu and g(m, "dBarGo") > o["rated"]:
+        add("START_DEEP", "warn", "dBarGo is %d dbar, deeper than the float may go: the mission would only start when MaxHrs runs out." % g(m, "dBarGo"))
+    if g(m, "Ice_Mn") and g(m, "Ice_Tc") > 0:
+        add("ICE_SIGN", "warn", "Ice checks are on and Ice_Tc is %d (+%.2f degC). It is degC x 100 and normally negative (-165): the float may think there is ice in open water and not surface."
+            % (g(m, "Ice_Tc"), g(m, "Ice_Tc") / 100.0))
     if "DiveNo" in cpu and g(m, "DiveNo") != -1:
         add("DIVENO", "note", "DiveNo is %d; the customer standard before deployment is -1 (it may read back as 0)." % g(m, "DiveNo"))
     if "Phase" in cpu and g(m, "Phase") != 0:
@@ -757,6 +810,11 @@ def check(m, opt=None):
                 % (n, g(m, "Rise%d" % n), math.ceil(p["t_rise_need"]), p["pro"], o["up"]))
         if g(m, "SAMmn%d" % n) < 0 or g(m, "Nsam%d" % n) < 0:
             add("DRIFT_NEG", "warn", "SAMmn%d or Nsam%d is negative." % (n, n))
+        elif g(m, "Nsam%d" % n) == 0:
+            add("DRIFT_NONE", "note", "Nsam%d is 0: no drift samples and no time at park in sub-cycle %d." % (n, n))
+        if p["total"] > o["long_days"] * 1440:
+            add("CYCLE_LONG", "warn", "A sub-cycle %d dive takes %.1f days (drift %d x %d min): check SAMmn%d is in minutes."
+                % (n, p["total"] / 1440.0, g(m, "Nsam%d" % n), g(m, "SAMmn%d" % n), n))
 
     # schedule
     sch = m["sched"]
@@ -794,6 +852,12 @@ def check(m, opt=None):
             if top < deep:
                 add("SCHED_SHORT", "note", "S%d (%s) regions stop at %d dbar but profiles start as deep as %d dbar: no %s samples below %d."
                     % (s, SENSORS[s], top, deep, SENSORS[s], top))
+    if sch["sens"]:
+        for n in runs:
+            for smp in sampling(m, n, o)[1:]:
+                if smp["profile"] > o["dense"]:
+                    add("SCHED_DENSE", "warn", "Sub-cycle %d: %s takes %d samples per profile; check the dz values (more than %d uses a lot of power and data)."
+                        % (n, smp["name"], smp["profile"], o["dense"]))
     if sch["sens"] and not any(sch["sens"].get(s, [0])[0] == 1 for s in range(1, 6)):
         add("SCHED_NONE", "warn", "No BGC sensor is enabled (EnSen 0 for S1-S5): only the CTD samples.")
     if sch["sens"]:

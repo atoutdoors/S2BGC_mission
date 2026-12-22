@@ -535,14 +535,18 @@ const SENSORS=["CTD","DOXY","pH","ECO","OCR","NO3"];
 const SENS_FIELDS=["EnSen","EnDrift","DecDrift","DataT","PackT"];
 const RUDOPT={0:"primary, then 1 SBD",1:"primary only",2:"backup only",3:"primary, then backup",4:"backup, then primary",5:"backup, then 1 SBD",16:"SBD only (0x10)",17:"primary, then all SBD (0x11)",18:"backup, then all SBD (0x12)"};
 const SIGNED16=new Set(["Ice_Tc","DiveNo"]);
-const ASSUMPTIONS={rated:2000,down:10,up:10,gps:2,tx:10,drift_store:24,doair_cap_s:1200,margin:1.25};
+// Settings that make no sense below 0 (SAMmn/Nsam have their own check).
+const NONNEG=["PchSec","MaxHrs","dBarGo","Z1Pump","pHBatN"].concat(CPU_ORDER.filter(n=>!["*","GP","GS","GT","D0","D1","D2"].includes(CPU[n].cmd)&&!["Ice_Tc","SrfLon","SrfLat"].includes(n)));
+const ASSUMPTIONS={rated:2000,down:10,up:10,gps:2,tx:10,drift_store:24,doair_cap_s:1200,margin:1.25,long_days:30,dense:1000};
 const OWN=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 
 // ---------------------------------------------------------------------------
 // Parsing (same rules as the Python parse())
 // ---------------------------------------------------------------------------
 const RE_CELL=/([A-Za-z][A-Za-z0-9_]*)\s*=\s*(-?\d+)/g;
-const RE_LINE=/^\s*([A-Za-z][A-Za-z0-9_]*)\s+(-?\d+)\s*$/;
+const RE_LINE=/^\s*([A-Za-z][A-Za-z0-9_]*)(?:\s*[=:]\s*|\s+)(-?\d+)\s*$/;
+const RE_BADVAL=/^\s*([A-Za-z][A-Za-z0-9_]*)(?:\s*[=:]\s*|\s+)(\S+)\s*$/;
+const RE_CMDI=/^\s*(B|C|D[0-2]|E|GP|GS|GT|H|I|J|L|N|S|T[0-2]|U|V|W|X|Z[0-2])((?:\s+-?\d+)+)\s*$/i;
 const RE_SENS=/^\s*S([0-5]):\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$/;
 const RE_REG=/^\s*S([0-5])\s+([0-4]):\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$/;
 const RE_VAR=/^\s*S([0-5]):\s+(-?\d+)\s+(-?\d+)\s*$/;
@@ -560,7 +564,7 @@ function parse(text){
   const s=ln.trim();
   if(!s||s.startsWith(";"))continue;
   let mm=s.match(RE_SCICMD);
-  if(mm){if(OWN(SCI,mm[1]))m.sci[mm[1]]=+mm[2];else m.issues.push(["warn","Unknown science parameter in '"+s+"'"]);continue;}
+  if(mm){if(OWN(SCI,mm[1]))m.sci[mm[1]]=+mm[2];else m.issues.push(["PARSE","Unknown science parameter in '"+s+"': ignored"]);continue;}
   mm=s.match(RE_REG);
   if(mm){const sn=+mm[1],k=+mm[2];if(!m.sched.reg[sn])m.sched.reg[sn]=[0,1,2,3,4].map(()=>[-1,-1,-1,0]);m.sched.reg[sn][k]=[+mm[3],+mm[4],+mm[5],+mm[6]];continue;}
   mm=s.match(RE_SENS);
@@ -574,14 +578,30 @@ function parse(text){
    else names.forEach((n,i)=>{m.cpu[n]=vals[i];});
    continue;
   }
+  mm=s.match(RE_CMDI);
+  if(mm){m.issues.push(["CMD_CASE","Command '"+s+"' isn't recognised: command names are case-sensitive (did you mean "+mm[1].toUpperCase()+"?). Ignored."]);continue;}
   if(s.includes("|")&&s.includes("=")){
    for(const c of s.matchAll(RE_CELL)){const n=c[1],v=+c[2];if(OWN(CPU,n))m.cpu[n]=signed16(n,v);else if(n.startsWith("BT"))m.bt[n]=v;}
    continue;
   }
   mm=s.match(RE_LINE);
-  if(mm){const n=mm[1],v=+mm[2];if(OWN(CPU,n))m.cpu[n]=signed16(n,v);else if(OWN(SCI,n))m.sci[n]=v;else if(n.startsWith("BT"))m.bt[n]=v;}
+  if(mm){
+   const n=mm[1],v=+mm[2];
+   if(OWN(CPU,n))m.cpu[n]=signed16(n,v);else if(OWN(SCI,n))m.sci[n]=v;else if(n.startsWith("BT"))m.bt[n]=v;
+   // only names that look like a typo of a real parameter: console logs hold many other "name value" lines
+   else if(hint(n))m.issues.push(["UNKNOWN_NAME","'"+s+"': "+n+" isn't an S2-BGC parameter"+hint(n)+". Ignored."]);
+   continue;
+  }
+  mm=s.match(RE_BADVAL);
+  if(mm&&(OWN(CPU,mm[1])||OWN(SCI,mm[1])))m.issues.push(["PARSE_BADNUM","'"+s+"': "+mm[1]+" needs a whole number (no decimals, commas or hex). Ignored."]);
  }
  return m;
+}
+function hint(n){
+ const all=CPU_ORDER.concat(SCI_ORDER),strip=k=>k.replace(/[012]+$/,"");
+ for(const k of all)if(k.toLowerCase()===n.toLowerCase())return" (names are case-sensitive: did you mean "+k+"?)";
+ for(const k of all)if(strip(k).toLowerCase()===n.replace(/[0-9]+$/,"").toLowerCase()&&k!==strip(k)){const b=strip(k);return" (did you mean "+b+"0, "+b+"1 or "+b+"2, one per sub-cycle?)";}
+ return"";
 }
 
 // ---------------------------------------------------------------------------
@@ -656,7 +676,7 @@ const I=x=>Math.trunc(x);
 function check(m,opt){
  const o=Object.assign({},ASSUMPTIONS,opt||{}),f=[];
  const add=(id,level,msg)=>f.push({id,level,msg});
- for(const [lv,msg] of m.issues)add(lv==="CMD_ARGS"?"CMD_ARGS":"PARSE","warn",msg);
+ for(const [id,msg] of m.issues)add(id,"warn",msg);
  const cpu=m.cpu,sci=m.sci;
  if(!Object.keys(cpu).length){add("NO_MISSION","alarm","No S2-BGC mission parameters were found in the file.");return f;}
  const miss=CPU_ORDER.filter(n=>CPU[n].cmd!=="*"&&!OWN(cpu,n));
@@ -682,7 +702,14 @@ function check(m,opt){
  }
  if(OWN(cpu,"RUDopt")&&!OWN(RUDOPT,cpu.RUDopt))add("RUDOPT_BAD","alarm","RUDopt "+cpu.RUDopt+" isn't one of the documented options (0-5, 0x10, 0x11, 0x12): the float may never send its data.");
  if(g(m,"IRIsec")<=0)add("IRI_ZERO","alarm","IRIsec is "+g(m,"IRIsec")+": the float gets no time to send data over Iridium.");
+ else if(g(m,"IRIsec")<120)add("IRI_SHORT","warn","IRIsec is "+g(m,"IRIsec")+" s (it is in seconds; the standard is 600): likely too short to send a profile.");
  if(g(m,"GPSsec")<=0)add("GPS_ZERO","warn","GPSsec is "+g(m,"GPSsec")+": no time for a GPS fix, so profiles have no position.");
+ else if(g(m,"GPSsec")<60)add("GPS_SHORT","warn","GPSsec is "+g(m,"GPSsec")+" s (it is in seconds; the standard is 600): likely too short for a GPS fix.");
+ if(g(m,"PmpBtm")>0&&g(m,"PmpBtm")<30)add("PMPBTM_LOW","warn","PmpBtm is "+g(m,"PmpBtm")+" s (it is in seconds; the standard is 135): the float may be slow to leave the bottom.");
+ if(OWN(cpu,"MnSfP")&&g(m,"MnSfP")>0&&g(m,"MnSfP")<60)add("SURF_PUMP_LOW","warn","MnSfP is "+g(m,"MnSfP")+" s (it is in seconds; the standard is 220): the antenna may not rise clear of the water.");
+ const neg=NONNEG.filter(n=>OWN(cpu,n)&&cpu[n]<0);
+ if(neg.length)add("NEG_VALUE","warn","Negative values where only 0 or more makes sense: "+neg.map(n=>n+" "+cpu[n]).join(", "));
+ if(nd>0&&nd<10)add("NDIVES_LOW","warn","Ndives is "+nd+": the float stops diving after "+nd+" dive"+(nd===1?"":"s")+".");
  if(g(m,"MxHiP")<=0)add("PUMP_NONE","alarm","MxHiP (maximum time to pump) is "+g(m,"MxHiP")+": the float can't pump oil out to rise.");
  else if(g(m,"PmpBtm")<=0&&g(m,"Pmpslo")<=0)add("PUMP_NONE","alarm","PmpBtm and Pmpslo are both 0: the float never pumps to leave the bottom of the profile.");
  else{
@@ -695,6 +722,9 @@ function check(m,opt){
  else if(OWN(cpu,"WDhour")&&g(m,"WDhour")<=0)add("WD_ZERO","alarm","WDhour is "+g(m,"WDhour")+": the watchdog would reset the CPU straight away.");
  if(OWN(cpu,"dBarGo")&&g(m,"dBarGo")<=0)add("START_DECK","warn","dBarGo is "+g(m,"dBarGo")+": the mission can start on deck before deployment.");
  if(OWN(cpu,"MaxHrs")&&g(m,"MaxHrs")<=0)add("MAXHRS_ZERO","warn","MaxHrs is "+g(m,"MaxHrs")+": the mission starts by itself at once.");
+ else if(OWN(cpu,"MaxHrs")&&g(m,"MaxHrs")<24)add("MAXHRS_SHORT","warn","MaxHrs is "+g(m,"MaxHrs")+" h (the standard is 4320): the mission starts by itself after "+g(m,"MaxHrs")+" h, maybe before deployment.");
+ if(OWN(cpu,"dBarGo")&&g(m,"dBarGo")>o.rated)add("START_DEEP","warn","dBarGo is "+g(m,"dBarGo")+" dbar, deeper than the float may go: the mission would only start when MaxHrs runs out.");
+ if(g(m,"Ice_Mn")&&g(m,"Ice_Tc")>0)add("ICE_SIGN","warn","Ice checks are on and Ice_Tc is "+g(m,"Ice_Tc")+" (+"+(g(m,"Ice_Tc")/100).toFixed(2)+" degC). It is degC x 100 and normally negative (-165): the float may think there is ice in open water and not surface.");
  if(OWN(cpu,"DiveNo")&&g(m,"DiveNo")!==-1)add("DIVENO","note","DiveNo is "+g(m,"DiveNo")+"; the customer standard before deployment is -1 (it may read back as 0).");
  if(OWN(cpu,"Phase")&&g(m,"Phase")!==0)add("PHASE","note","Phase is "+g(m,"Phase")+". Its meaning isn't documented; the simulation starts with sub-cycle 0.");
  if(g(m,"Ice_Mn")&&g(m,"Ice_Ps")>g(m,"Ice_Pd"))add("ICE_RANGE","warn","Ice checks are on (Ice_Mn "+g(m,"Ice_Mn")+") but Ice_Ps "+g(m,"Ice_Ps")+" is deeper than Ice_Pd "+g(m,"Ice_Pd")+".");
@@ -710,6 +740,8 @@ function check(m,opt){
   if(p.end>0)add("RISE_SHORT","alarm","Rise"+n+" "+g(m,"Rise"+n)+" min is too short to rise "+I(p.pro)+" dbar at "+G3(o.up)+" cm/s (needs "+Math.ceil(p.t_rise_need)+" min): the float starts its surface phase about "+I(p.end)+" dbar down and can't send data.");
   else if(g(m,"Rise"+n)<o.margin*p.t_rise_need)add("RISE_TIGHT","warn","Rise"+n+" "+g(m,"Rise"+n)+" min leaves less than 25% spare over the "+Math.ceil(p.t_rise_need)+" min it takes to rise "+I(p.pro)+" dbar at "+G3(o.up)+" cm/s.");
   if(g(m,"SAMmn"+n)<0||g(m,"Nsam"+n)<0)add("DRIFT_NEG","warn","SAMmn"+n+" or Nsam"+n+" is negative.");
+  else if(g(m,"Nsam"+n)===0)add("DRIFT_NONE","note","Nsam"+n+" is 0: no drift samples and no time at park in sub-cycle "+n+".");
+  if(p.total>o.long_days*1440)add("CYCLE_LONG","warn","A sub-cycle "+n+" dive takes "+(p.total/1440).toFixed(1)+" days (drift "+g(m,"Nsam"+n)+" x "+g(m,"SAMmn"+n)+" min): check SAMmn"+n+" is in minutes.");
  }
  const sch=m.sched;
  for(let s=0;s<6;s++){
@@ -729,6 +761,10 @@ function check(m,opt){
    const deep=Math.max(...runs.map(n=>divePlan(m,n,o).pro)),top=Math.max(...act.map(a=>a[1]));
    if(top<deep)add("SCHED_SHORT","note","S"+s+" ("+SENSORS[s]+") regions stop at "+top+" dbar but profiles start as deep as "+I(deep)+" dbar: no "+SENSORS[s]+" samples below "+top+".");
   }
+ }
+ if(Object.keys(sch.sens).length){
+  for(const n of runs)for(const smp of sampling(m,n,o).slice(1))
+   if(smp.profile>o.dense)add("SCHED_DENSE","warn","Sub-cycle "+n+": "+smp.name+" takes "+smp.profile+" samples per profile; check the dz values (more than "+o.dense+" uses a lot of power and data).");
  }
  if(Object.keys(sch.sens).length&&![1,2,3,4,5].some(s=>(sch.sens[s]||[0])[0]===1))add("SCHED_NONE","warn","No BGC sensor is enabled (EnSen 0 for S1-S5): only the CTD samples.");
  if(Object.keys(sch.sens).length){
