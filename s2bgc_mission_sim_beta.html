@@ -76,7 +76,7 @@ section,#params{background:var(--card);border:1px solid var(--line);border-radiu
 .enrow{margin:10px 0}.enrow b{font-size:14px}.enrow small{color:var(--mute);font-size:12.5px}
 .enleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--mute);margin:8px 0}
 .enleg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-td.src{font-size:12px;color:var(--mute)}td.src.est{color:var(--orange)}
+td.src{font-size:12px;color:var(--mute)}td.src.est{color:var(--orange)}td.src.apx{color:var(--acc)}
 #entab input{width:7em;min-height:36px}
 .schem svg{width:100%;height:auto;display:block;background:var(--sea);border:1px solid var(--line);border-radius:10px}
 svg text{fill:var(--mute);font-size:11px;font-family:inherit}
@@ -125,7 +125,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--blue);min-height:32px
 <div id="drop">Drop the file to load it</div>
 <header><div class="wrap">
  <h1>S2-BGC mission simulator <span class="beta">Beta</span></h1>
- <p class="sub"><b style="color:#fff">Beta:</b> this version adds an energy budget and battery lifetime estimate. Its energy costs are placeholders, not real values, so the lifetimes it shows are not real estimates yet. For the released simulator use <a href="s2bgc_mission_sim.html" style="color:#9cc7ff">s2bgc_mission_sim.html</a>.</p>
+ <p class="sub"><b style="color:#fff">Beta:</b> this version adds an energy budget and battery lifetime estimate. Its energy costs are not measured on an S2-BGC: most come from APEX floats (Riser et al. 2018) and the rest, including the pump, are placeholders, so the lifetimes it shows are not real S2-BGC estimates. For the released simulator use <a href="s2bgc_mission_sim.html" style="color:#9cc7ff">s2bgc_mission_sim.html</a>.</p>
  <p class="sub">Load an S2-BGC (BGC SOLO) console log or mission listing: the <code>EEP&gt; 1</code> or <code>EEP&gt; a</code> mission dump, with the <code>PRM&gt; s</code> sensor schedule and <code>PRM&gt; d</code> science EEPROM if you have them. See what the float would do, check for settings that could lose it, change any value and save the result with the commands to send.</p>
  <div class="bar">
   <button id="ex" type="button">Load example</button>
@@ -174,7 +174,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--blue);min-height:32px
 </section>
 
 <section id="energy">
- <h2>Energy budget <span class="beta">Beta: placeholder values</span></h2>
+ <h2>Energy budget <span class="beta">Beta: not S2-BGC values</span></h2>
  <p class="sub">How long the batteries last with this mission and sensor schedule. Energy per dive is pump seconds (TlastN + PmpBtm + MnSfP + seeks) × pump power, CTD and science board power × rise time, each sensor sample × its energy, GPS and Iridium power × time on, and sleep power × dive length. Dives are counted in sub-cycle order until the usable energy runs out.</p>
  <p id="encaveat" role="note"></p>
  <div class="figs" id="enfigs"></div>
@@ -365,18 +365,18 @@ cells|Battery cells|48|cells|You: 6 Tadiran packs x 8 lithium D cells
 cell_ah|Capacity per cell|19|Ah|Tadiran lithium D-cell datasheet (TL-5930 class); check your cell model
 cell_v|Cell voltage|3.6|V|Tadiran lithium thionyl chloride, nominal
 usable|Usable fraction|80|%|Placeholder: allowance for cold, passivation and pump surges
-pump_w|Pump power|7|W|Placeholder: checkout pass limits 14 V x 0.5 A, not a measured draw
-ctd_w|CTD while profiling|0.4|W|Placeholder, not measured
+pump_w|Pump power|7|W|Placeholder: checkout pass limit 14 V x 0.5 A, not a measured draw (APEX pump, a different design: 6.42 kJ per profile)
+ctd_w|CTD while profiling|0.14|W|APEX: Riser et al. 2018 Table 2, SBE41CP 3.04 kJ per 2000 m profile over a ~6 h ascent
 sci_w|Science board while profiling|0.1|W|Placeholder, not measured
 ctd_drift_j|CTD drift sample|2|J|Placeholder, not measured
-doxy_j|DOXY sample|0.3|J|Placeholder, not measured
-ph_j|pH sample|0.2|J|Placeholder, not measured
-eco_j|ECO sample|0.5|J|Placeholder, not measured
+doxy_j|DOXY sample|1.4|J|APEX: Riser et al. 2018 Table 2, Aanderaa optode 0.10 kJ per profile / ~70 samples
+ph_j|pH sample|18|J|APEX: Riser et al. 2018 Table 2, Durafet pH 1.28 kJ per profile / ~70 samples
+eco_j|ECO sample|2.3|J|APEX: Riser et al. 2018 Table 2, FLBB 0.16 kJ per profile / ~70 samples
 ocr_j|OCR sample|0.2|J|Placeholder, not measured
-no3_j|NO3 (SUNA) sample|15|J|Placeholder, not measured
-gps_w|GPS while on|0.5|W|Placeholder, not measured
-iri_w|Iridium while on|1.5|W|Placeholder, not measured
-sleep_w|Sleep (CPU and boards)|0.005|W|Placeholder, not measured
+no3_j|NO3 (SUNA) sample|52|J|APEX: Riser et al. 2018 Table 2, ISUS (not SUNA) 3.62 kJ per profile / 70 samples; on for the whole rise
+gps_w|GPS while on|2.4|W|APEX: Riser et al. 2018 Table 2, Iridium and GPS together 2.50 kJ over ~17 min on the surface
+iri_w|Iridium while on|2.4|W|APEX: Riser et al. 2018 Table 2, Iridium and GPS together 2.50 kJ over ~17 min on the surface
+sleep_w|Sleep (CPU and boards)|0.0023|W|APEX: Riser et al. 2018 Table 2, APF9i controller 1.99 kJ per 10-day cycle
 `;
 const SCI_TABLE=`
 aSerNo||0|9999|Serial number
@@ -1141,8 +1141,8 @@ let EOPT={};
 const EN_COL={"Pump":"var(--c4)","CTD":"var(--c0)","Science board":"#8d6e63","DOXY":"var(--c1)","pH":"var(--c2)","ECO":"var(--c3)","OCR":"#f9a825","NO3":"var(--c5)","GPS":"#90a4ae","Iridium":"var(--acc)","Sleep":"#b0bec5"};
 function buildEnergyTable(){
  let h='<thead><tr><th>Input</th><th>Value</th><th>Unit</th><th>Source</th></tr></thead><tbody>';
- for(const k of ENERGY_ORDER){const d=ENERGY[k],v=OWN(EOPT,k)?EOPT[k]:d.default,est=/^Placeholder/.test(d.src);
-  h+='<tr><td>'+esc(d.label)+'</td><td><input type="number" step="any" min="0" data-e="'+k+'" value="'+v+'"'+(v!==d.default?' class="chg"':'')+' aria-label="'+esc(d.label)+'"></td><td>'+esc(d.unit)+'</td><td class="src'+(est?' est':'')+'">'+esc(d.src)+'</td></tr>';}
+ for(const k of ENERGY_ORDER){const d=ENERGY[k],v=OWN(EOPT,k)?EOPT[k]:d.default,est=/^Placeholder/.test(d.src),apx=/^APEX/.test(d.src);
+  h+='<tr><td>'+esc(d.label)+'</td><td><input type="number" step="any" min="0" data-e="'+k+'" value="'+v+'"'+(v!==d.default?' class="chg"':'')+' aria-label="'+esc(d.label)+'"></td><td>'+esc(d.unit)+'</td><td class="src'+(est?' est':apx?' apx':'')+'">'+esc(d.src)+'</td></tr>';}
  $("entab").innerHTML=h+'</tbody>';
 }
 $("entab").addEventListener("input",ev=>{const el=ev.target;if(!el.dataset.e)return;const v=parseFloat(el.value);
@@ -1151,13 +1151,13 @@ $("enreset").onclick=()=>{EOPT={};buildEnergyTable();render();};
 function drawEnergy(o,runs){
  if(!$("entab").innerHTML)buildEnergyTable();
  const en=energy(M,o,EOPT),yr=d=>(d/365.25).toFixed(1);
- const est=ENERGY_ORDER.filter(k=>/^Placeholder/.test(ENERGY[k].src)&&!OWN(EOPT,k)).length;
- $("encaveat").innerHTML=est?'<b>Not real values.</b> '+est+' of the '+ENERGY_ORDER.length+' inputs below are placeholders (orange) that have not been measured on an S2-BGC. Only the battery size (6 Tadiran packs × 8 lithium D cells) is real. The pump power is the checkout pass limit, not a measured draw, and every sensor, GPS, Iridium and sleep figure is made up. <b>Do not use these lifetimes for planning</b> until the placeholders are replaced with measured values.':'<b>You have replaced every placeholder.</b> The budget now uses only your values.';
- $("encaveat").className=est?"enwarn":"enok";
+ const est=ENERGY_ORDER.filter(k=>/^Placeholder/.test(ENERGY[k].src)&&!OWN(EOPT,k)).length,apx=ENERGY_ORDER.filter(k=>/^APEX/.test(ENERGY[k].src)&&!OWN(EOPT,k)).length;
+ $("encaveat").innerHTML=(est||apx)?'<b>Not measured on an S2-BGC.</b> Only the battery size (6 Tadiran packs × 8 lithium D cells) is real.'+(apx?' '+apx+' inputs (blue) are lab measurements from a different float, the UW SOCCOM APEX (Riser et al. 2018, JGR Oceans 123, Table 2), converted from energy per profile; S2-BGC sensors, CPU and modem may draw differently.':'')+(est?' '+est+' inputs (orange) are placeholders with no source at all, including the pump, the largest single user on the APEX.':'')+' <b>Do not use these lifetimes for planning</b> until they are replaced with S2-BGC measurements.':'<b>You have replaced every borrowed and placeholder value.</b> The budget now uses only your values.';
+ $("encaveat").className=(est||apx)?"enwarn":"enok";
  const f=[],fig=(b,t)=>f.push('<div class="fig"><b>'+b+'</b><span>'+t+'</span></div>');
  fig((en.usable_j/1e6).toFixed(2)+" MJ","usable battery energy (80 % usable is itself a placeholder)");
  if(!runs.length){$("enfigs").innerHTML=f.join("");$("enbars").innerHTML='<p class="note">No dives, so nothing to budget.</p>';return;}
- const ph=est?" (placeholder values, not real)":"";
+ const ph=est?" (APEX and placeholder values, not S2-BGC)":apx?" (APEX values, not S2-BGC)":"";
  fig(yr(en.battery_days)+" yr","battery lasts, about "+en.battery_dives+" dives"+ph);
  if(en.limited_by==="Ndives")fig(yr(en.mission_days)+" yr","mission ends first at Ndives "+g(M,"Ndives")+", with "+Math.round(100*(1-en.mission_used_j/en.usable_j))+" % of the battery left");
  else if(en.limited_by==="battery")fig(String(en.battery_dives),"dives before the battery runs out (Ndives is "+g(M,"Ndives")+")"+ph);

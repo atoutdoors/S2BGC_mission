@@ -237,25 +237,27 @@ ASSUMPTIONS = {
 }
 
 # BETA energy budget inputs: key|label|default|unit|source.  Only the battery
-# size (6 Tadiran packs x 8 D cells) is real; every energy cost is a placeholder,
-# not a measured value.  Same block in s2bgc_mission_sim_beta.html.
+# size (6 Tadiran packs x 8 D cells) is real.  Sources starting "APEX:" are lab
+# measurements on a different float (UW SOCCOM APEX, Riser et al. 2018, JGR Oceans
+# 123, doi 10.1002/2017JC013419) converted to this model; "Placeholder" ones are
+# made up.  Same block in s2bgc_mission_sim_beta.html.
 ENERGY_TABLE = """
 cells|Battery cells|48|cells|You: 6 Tadiran packs x 8 lithium D cells
 cell_ah|Capacity per cell|19|Ah|Tadiran lithium D-cell datasheet (TL-5930 class); check your cell model
 cell_v|Cell voltage|3.6|V|Tadiran lithium thionyl chloride, nominal
 usable|Usable fraction|80|%|Placeholder: allowance for cold, passivation and pump surges
-pump_w|Pump power|7|W|Placeholder: checkout pass limits 14 V x 0.5 A, not a measured draw
-ctd_w|CTD while profiling|0.4|W|Placeholder, not measured
+pump_w|Pump power|7|W|Placeholder: checkout pass limit 14 V x 0.5 A, not a measured draw (APEX pump, a different design: 6.42 kJ per profile)
+ctd_w|CTD while profiling|0.14|W|APEX: Riser et al. 2018 Table 2, SBE41CP 3.04 kJ per 2000 m profile over a ~6 h ascent
 sci_w|Science board while profiling|0.1|W|Placeholder, not measured
 ctd_drift_j|CTD drift sample|2|J|Placeholder, not measured
-doxy_j|DOXY sample|0.3|J|Placeholder, not measured
-ph_j|pH sample|0.2|J|Placeholder, not measured
-eco_j|ECO sample|0.5|J|Placeholder, not measured
+doxy_j|DOXY sample|1.4|J|APEX: Riser et al. 2018 Table 2, Aanderaa optode 0.10 kJ per profile / ~70 samples
+ph_j|pH sample|18|J|APEX: Riser et al. 2018 Table 2, Durafet pH 1.28 kJ per profile / ~70 samples
+eco_j|ECO sample|2.3|J|APEX: Riser et al. 2018 Table 2, FLBB 0.16 kJ per profile / ~70 samples
 ocr_j|OCR sample|0.2|J|Placeholder, not measured
-no3_j|NO3 (SUNA) sample|15|J|Placeholder, not measured
-gps_w|GPS while on|0.5|W|Placeholder, not measured
-iri_w|Iridium while on|1.5|W|Placeholder, not measured
-sleep_w|Sleep (CPU and boards)|0.005|W|Placeholder, not measured
+no3_j|NO3 (SUNA) sample|52|J|APEX: Riser et al. 2018 Table 2, ISUS (not SUNA) 3.62 kJ per profile / 70 samples; on for the whole rise
+gps_w|GPS while on|2.4|W|APEX: Riser et al. 2018 Table 2, Iridium and GPS together 2.50 kJ over ~17 min on the surface
+iri_w|Iridium while on|2.4|W|APEX: Riser et al. 2018 Table 2, Iridium and GPS together 2.50 kJ over ~17 min on the surface
+sleep_w|Sleep (CPU and boards)|0.0023|W|APEX: Riser et al. 2018 Table 2, APF9i controller 1.99 kJ per 10-day cycle
 """
 ENERGY_ORDER = [r[0] for r in _table(ENERGY_TABLE)]
 ENERGY = {r[0]: {"label": r[1], "default": float(r[2]), "unit": r[3], "src": r[4]} for r in _table(ENERGY_TABLE)}
@@ -1068,16 +1070,17 @@ def report(m, days, opt, show_params, eopt=None):
     en = energy(m, o, eopt) if eopt is not None else None
     if en and running(m):
         w("")
-        w("ENERGY BUDGET (BETA) - PLACEHOLDER VALUES, NOT REAL MEASUREMENTS")
-        w("  Only the battery size is real. Every energy cost (pump, CTD, sensors, GPS,")
-        w("  Iridium, sleep) is a made-up placeholder, so this lifetime is NOT a real estimate.")
+        w("ENERGY BUDGET (BETA) - NOT MEASURED ON AN S2-BGC")
+        w("  Only the battery size is real. CTD, DOXY, pH, ECO, NO3, GPS, Iridium and sleep use")
+        w("  APEX lab figures (Riser et al. 2018); pump, science board, CTD drift, OCR and the")
+        w("  usable fraction are placeholders. This lifetime is NOT a real S2-BGC estimate.")
         w("  usable battery %.2f MJ" % (en["usable_j"] / 1e6))
         for n in running(m):
             pd = en["per_dive"][n]
             top = sorted(pd.items(), key=lambda x: -x[1])[:3]
             w("  sub-cycle %d dive: %.1f kJ (%s)" % (n, en["per_dive_total"][n] / 1000.0,
               ", ".join("%s %.1f" % (k, v / 1000.0) for k, v in top)))
-        w("  battery lasts about %d dives, %.1f years (with placeholder values)" % (en["battery_dives"], en["battery_days"] / 365.25))
+        w("  battery lasts about %d dives, %.1f years (APEX and placeholder values)" % (en["battery_dives"], en["battery_days"] / 365.25))
         if en["limited_by"] == "Ndives":
             w("  the mission ends first, at Ndives %d (%.1f years), with %.0f %% of the battery left"
               % (g(m, "Ndives"), en["mission_days"] / 365.25, 100 * (1 - en["mission_used_j"] / en["usable_j"]) if en["usable_j"] else 0))
@@ -1144,7 +1147,7 @@ def main(argv=None):
     ap.add_argument("--params", action="store_true", help="list every parameter with its meaning")
     ap.add_argument("--json", action="store_true", help="print the findings as JSON")
     ap.add_argument("--energy-budget", action="store_true",
-                    help="BETA: also print an energy budget. Its energy costs are placeholders, not real values")
+                    help="BETA: also print an energy budget. Its energy costs come from APEX floats or are placeholders, not S2-BGC measurements")
     ap.add_argument("--energy", action="append", metavar="KEY=VALUE",
                     help="BETA energy budget input (implies --energy-budget), e.g. no3_j=12 (keys: %s)" % ", ".join(ENERGY_ORDER))
     a = ap.parse_args(argv)
